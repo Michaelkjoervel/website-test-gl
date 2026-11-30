@@ -1,6 +1,7 @@
 """REST API til transskriberingsjobs."""
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
 from datetime import datetime
@@ -14,6 +15,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     UploadFile,
     status,
 )
@@ -63,52 +65,19 @@ def _job_to_detail(job: TranscriptionJob) -> JobDetail:
     return JobDetail(**base)
 
 
-@router.post("/upload", response_model=JobOut, status_code=status.HTTP_201_CREATED)
-async def upload(
-    file: UploadFile = File(...),
-    title: Optional[str] = Form(None),
-    transcription_mode: str = Form("cleaned"),
-    timestamp_mode: str = Form("none"),
-    speaker_detection_enabled: bool = Form(False),
-    db: Session = Depends(get_db),
+def _register_upload(
+    db: Session,
+    job_id: str,
+    stored_path: Path,
+    safe_name: str,
+    ext: str,
+    written: int,
+    title: Optional[str],
+    transcription_mode: str,
+    timestamp_mode: str,
+    speaker_detection_enabled: bool,
 ) -> JobOut:
-    """Upload én lydfil og opret et job. Starter ikke transskriberingen automatisk."""
-    if not file.filename:
-        raise HTTPException(400, "Ingen fil modtaget.")
-
-    safe_name = sanitize_filename(file.filename)
-    try:
-        ext = check_extension(safe_name)
-    except ValidationError as exc:
-        raise HTTPException(400, str(exc)) from exc
-
-    job_id = str(uuid.uuid4())
-    stored_path = settings.upload_path / f"{job_id}{ext}"
-
-    # Stream til disk, så vi ikke holder hele filen i hukommelsen
-    written = 0
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    try:
-        with stored_path.open("wb") as out:
-            while True:
-                chunk = await file.read(1024 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > max_bytes:
-                    out.close()
-                    stored_path.unlink(missing_ok=True)
-                    raise HTTPException(
-                        413,
-                        f"Filen er for stor. Maksimal størrelse er {settings.max_upload_size_mb} MB.",
-                    )
-                out.write(chunk)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        stored_path.unlink(missing_ok=True)
-        raise HTTPException(500, "Filen kunne ikke gemmes på serveren.") from exc
-
+    """Validér en fil, der allerede ligger på disken, og opret jobbet."""
     try:
         check_size(written)
         verify_magic_bytes(stored_path)
@@ -157,6 +126,155 @@ async def upload(
     db.commit()
     db.refresh(job)
     return JobOut.model_validate(job)
+
+
+@router.post("/upload", response_model=JobOut, status_code=status.HTTP_201_CREATED)
+async def upload(
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+    transcription_mode: str = Form("cleaned"),
+    timestamp_mode: str = Form("none"),
+    speaker_detection_enabled: bool = Form(False),
+    db: Session = Depends(get_db),
+) -> JobOut:
+    """Upload én lydfil og opret et job. Starter ikke transskriberingen automatisk."""
+    if not file.filename:
+        raise HTTPException(400, "Ingen fil modtaget.")
+
+    safe_name = sanitize_filename(file.filename)
+    try:
+        ext = check_extension(safe_name)
+    except ValidationError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    job_id = str(uuid.uuid4())
+    stored_path = settings.upload_path / f"{job_id}{ext}"
+
+    # Stream til disk, så vi ikke holder hele filen i hukommelsen
+    written = 0
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    try:
+        with stored_path.open("wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    out.close()
+                    stored_path.unlink(missing_ok=True)
+                    raise HTTPException(
+                        413,
+                        f"Filen er for stor. Maksimal størrelse er {settings.max_upload_size_mb} MB.",
+                    )
+                out.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        stored_path.unlink(missing_ok=True)
+        raise HTTPException(500, "Filen kunne ikke gemmes på serveren.") from exc
+
+    return _register_upload(
+        db, job_id, stored_path, safe_name, ext, written,
+        title, transcription_mode, timestamp_mode, speaker_detection_enabled,
+    )
+
+
+# Upload i stykker: proxies (Codespaces, hosting-platforme) afviser ofte store request bodies.
+_UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_MAX_PART_BYTES = 16 * 1024 * 1024
+_MAX_PARTS = 5000
+
+
+def _parts_dir(upload_id: str, create: bool = False) -> Path:
+    if not _UPLOAD_ID_RE.fullmatch(upload_id):
+        raise HTTPException(400, "Ugyldigt upload-id.")
+    d = settings.temp_path / "parts" / upload_id
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
+    elif not d.is_dir():
+        raise HTTPException(404, "Uploaden blev ikke fundet. Prøv at uploade filen igen.")
+    return d
+
+
+def _too_large() -> HTTPException:
+    return HTTPException(413, f"Filen er for stor. Maksimal størrelse er {settings.max_upload_size_mb} MB.")
+
+
+@router.put("/upload-parts/{upload_id}/{index}", status_code=204)
+async def upload_part(upload_id: str, index: int, request: Request) -> Response:
+    """Modtag ét stykke af en fil. Samme stykke kan sendes igen ved netværksfejl."""
+    if index < 0 or index >= _MAX_PARTS:
+        raise HTTPException(400, "Ugyldigt stykke-nummer.")
+    d = _parts_dir(upload_id, create=True)
+    already = sum(p.stat().st_size for p in d.glob("*.part") if p.name != f"{index:05d}.part")
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+
+    tmp = d / f"{index:05d}.tmp"
+    written = 0
+    try:
+        with tmp.open("wb") as out:
+            async for data in request.stream():
+                written += len(data)
+                if written > _MAX_PART_BYTES:
+                    raise HTTPException(413, "Stykket er for stort.")
+                if already + written > max_bytes:
+                    raise _too_large()
+                out.write(data)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    if written == 0:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, "Tomt stykke modtaget.")
+    tmp.replace(d / f"{index:05d}.part")
+    return Response(status_code=204)
+
+
+@router.post("/upload-parts/{upload_id}/complete", response_model=JobOut, status_code=status.HTTP_201_CREATED)
+def complete_upload(
+    upload_id: str,
+    filename: str = Form(...),
+    total_parts: int = Form(..., ge=1, le=_MAX_PARTS),
+    title: Optional[str] = Form(None),
+    transcription_mode: str = Form("cleaned"),
+    timestamp_mode: str = Form("none"),
+    speaker_detection_enabled: bool = Form(False),
+    db: Session = Depends(get_db),
+) -> JobOut:
+    """Saml stykkerne til én fil, validér den og opret jobbet."""
+    d = _parts_dir(upload_id)
+    try:
+        safe_name = sanitize_filename(filename)
+        try:
+            ext = check_extension(safe_name)
+        except ValidationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+        parts = [d / f"{i:05d}.part" for i in range(total_parts)]
+        if any(not p.exists() for p in parts):
+            raise HTTPException(400, "Uploaden blev ikke fuldført. Prøv at uploade filen igen.")
+
+        job_id = str(uuid.uuid4())
+        stored_path = settings.upload_path / f"{job_id}{ext}"
+        max_bytes = settings.max_upload_size_mb * 1024 * 1024
+        written = 0
+        with stored_path.open("wb") as out:
+            for p in parts:
+                written += p.stat().st_size
+                if written > max_bytes:
+                    out.close()
+                    stored_path.unlink(missing_ok=True)
+                    raise _too_large()
+                with p.open("rb") as src:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    return _register_upload(
+        db, job_id, stored_path, safe_name, ext, written,
+        title, transcription_mode, timestamp_mode, speaker_detection_enabled,
+    )
 
 
 @router.post("/{job_id}/start", response_model=JobStatusOut)

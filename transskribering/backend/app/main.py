@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.transcriptions import router as transcriptions_router
 from .config import settings
 from .database import init_db
-from .services.jobs import cleanup_expired_audio
+from .services.jobs import cleanup_expired_audio, cleanup_stale_upload_parts
 
 log = logging.getLogger("transskribering")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -24,6 +24,7 @@ def _cleanup_loop(stop: threading.Event) -> None:
             deleted = cleanup_expired_audio()
             if deleted:
                 log.info("Ryddet %s udløbne lydfiler op", deleted)
+            cleanup_stale_upload_parts()
         except Exception as exc:  # noqa: BLE001
             log.warning("Oprydning fejlede: %s", exc)
         stop.wait(timeout=15 * 60)  # tjek hvert kvarter

@@ -330,3 +330,20 @@ def cleanup_expired_audio() -> int:
     finally:
         db.close()
     return deleted
+
+
+def cleanup_stale_upload_parts(max_age_seconds: int = 24 * 3600) -> int:
+    """Slet stykker fra uploads, der aldrig blev fuldført."""
+    import shutil
+    import time
+
+    root = settings.temp_path / "parts"
+    if not root.is_dir():
+        return 0
+    removed = 0
+    now = time.time()
+    for d in root.iterdir():
+        if d.is_dir() and now - d.stat().st_mtime > max_age_seconds:
+            shutil.rmtree(d, ignore_errors=True)
+            removed += 1
+    return removed

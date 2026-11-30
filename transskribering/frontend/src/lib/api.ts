@@ -31,43 +31,74 @@ export interface UploadOptions {
   onProgress?: (percent: number) => void;
 }
 
-export function uploadFile(file: File, options: UploadOptions): Promise<JobOut> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const form = new FormData();
-    form.append("file", file);
-    if (options.title) form.append("title", options.title);
-    form.append("transcription_mode", options.transcription_mode);
-    form.append("timestamp_mode", options.timestamp_mode);
-    form.append("speaker_detection_enabled", String(options.speaker_detection_enabled));
+const PART_SIZE = 5 * 1024 * 1024;
+const PART_ATTEMPTS = 4;
 
-    xhr.open("POST", `${BASE}/transcriptions/upload`);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && options.onProgress) {
-        options.onProgress(Math.round((e.loaded / e.total) * 100));
-      }
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-        } catch (err) {
-          reject(new Error("Ugyldigt svar fra serveren."));
-        }
-      } else {
-        let message = `Fejl ${xhr.status}`;
-        try {
-          const body = JSON.parse(xhr.responseText);
-          if (typeof body?.detail === "string") message = body.detail;
-        } catch {
-          /* ignore */
-        }
-        reject(new Error(message));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Netværket svarede ikke. Tjek forbindelsen og prøv igen."));
-    xhr.send(form);
+function newUploadId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  if (res.status === 413) return "Filen er for stor til at blive sendt.";
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === "string") return body.detail;
+  } catch {
+    /* ikke JSON — fx fra en proxy */
+  }
+  return `Fejl ${res.status}`;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function sendPart(uploadId: string, index: number, blob: Blob): Promise<void> {
+  let lastError: Error = new Error("Upload fejlede.");
+  for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(`${BASE}/transcriptions/upload-parts/${uploadId}/${index}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: blob,
+      });
+      if (res.ok) return;
+      lastError = new Error(await errorMessage(res));
+      if (res.status < 500 && res.status !== 408 && res.status !== 429) throw lastError;
+    } catch (err) {
+      if (err === lastError) throw err;
+      lastError = new Error("Netværket svarede ikke. Tjek forbindelsen og prøv igen.");
+    }
+    if (attempt < PART_ATTEMPTS) await sleep(1000 * 2 ** attempt);
+  }
+  throw lastError;
+}
+
+/** Sender filen i stykker på 5 MB, så store filer ikke afvises af proxies undervejs. */
+export async function uploadFile(file: File, options: UploadOptions): Promise<JobOut> {
+  const uploadId = newUploadId();
+  const totalParts = Math.max(1, Math.ceil(file.size / PART_SIZE));
+  options.onProgress?.(0);
+
+  for (let i = 0; i < totalParts; i++) {
+    await sendPart(uploadId, i, file.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+    options.onProgress?.(Math.round(((i + 1) / totalParts) * 100));
+  }
+
+  const form = new FormData();
+  form.append("filename", file.name);
+  form.append("total_parts", String(totalParts));
+  if (options.title) form.append("title", options.title);
+  form.append("transcription_mode", options.transcription_mode);
+  form.append("timestamp_mode", options.timestamp_mode);
+  form.append("speaker_detection_enabled", String(options.speaker_detection_enabled));
+
+  const res = await fetch(`${BASE}/transcriptions/upload-parts/${uploadId}/complete`, {
+    method: "POST",
+    body: form,
   });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return res.json() as Promise<JobOut>;
 }
 
 export interface Health {
