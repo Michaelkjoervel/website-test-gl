@@ -8,6 +8,15 @@ eller SRT**.
 > Systemet ligger i en isoleret mappe under repoet (`transskribering/`) og
 > påvirker ikke det eksisterende estimatværktøj eller dets deploy-workflow.
 
+## To versioner
+
+| Version | Mappe | Bedst til |
+|---------|-------|-----------|
+| **Webversion** (anbefalet) | [`web/`](web/README.md) | Gratis og altid online via Vercel + Supabase, med green light-login. Lyden behandles i browseren. |
+| Server-version | `backend/` + `frontend/` | Egen server eller Docker. Lyden behandles på serveren, og jobs fortsætter, selv om browseren lukkes. |
+
+Resten af denne fil beskriver server-versionen. Se [`web/README.md`](web/README.md) for webversionen.
+
 ---
 
 ## Hvad systemet kan

@@ -51,7 +51,9 @@ export function DocumentGenerator({ jobId, jobTitle, disabled }: Props) {
     if (!result) return;
     setDownloading(true);
     setError(null);
-    const safe = jobTitle.replace(/[^A-Za-z0-9æøåÆØÅ_-]+/g, "_").slice(0, 80) || "dokument";
+    const map: Record<string, string> = { æ: "ae", ø: "oe", å: "aa", Æ: "Ae", Ø: "Oe", Å: "Aa" };
+    const safe =
+      jobTitle.replace(/[æøåÆØÅ]/g, (c) => map[c]).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) || "dokument";
     const suffix = result.type.replace(/_/g, "-");
     try {
       await downloadDocumentDocx(jobId, result.type, result.content, `${safe}_${suffix}.docx`);
