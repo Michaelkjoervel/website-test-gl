@@ -61,7 +61,7 @@ transskribering/
 │   │           ├── docx_export.py
 │   │           ├── pdf_export.py
 │   │           └── srt_export.py
-│   ├── tests/                       # 18 automatiserede tests inkl. E2E
+│   ├── tests/                       # 25 automatiserede tests inkl. E2E
 │   ├── requirements.txt
 │   ├── .env.example
 │   └── Dockerfile
@@ -80,6 +80,33 @@ transskribering/
 ├── .gitignore
 └── README.md
 ```
+
+---
+
+## Hurtigste start (Codespaces eller Docker)
+
+```bash
+bash transskribering/start.sh
+```
+
+Scriptet spørger efter din OpenAI-nøgle (input vises ikke), tjekker at den virker,
+gemmer den i `transskribering/.env` (kun læsbar for dig, ignoreres af Git), starter
+systemet med Docker i baggrunden og skriver adressen ud. Næste gang husker det nøglen.
+Udskift nøglen med `bash transskribering/start.sh --ny-nogle`.
+
+I GitHub Codespaces kan nøglen også gemmes som *Codespaces secret* med navnet
+`OPENAI_API_KEY` (GitHub → Settings → Codespaces → Secrets), så den er sat i alle
+fremtidige Codespaces.
+
+Typiske fejlbeskeder:
+
+| Besked | Løsning |
+|--------|---------|
+| "OPENAI_API_KEY mangler" | Kør `start.sh` igen og indsæt nøglen. |
+| "OpenAI-nøglen er ugyldig eller slettet" | Opret en ny nøgle og kør `start.sh --ny-nogle`. |
+| "OpenAI-kontoen mangler kredit" | Tilføj betaling under Billing på platform.openai.com. |
+
+Et fejlet job kan genstartes med **Prøv igen** — lydfilen ligger stadig på serveren.
 
 ---
 

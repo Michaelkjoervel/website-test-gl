@@ -74,10 +74,12 @@ export function ResultPage() {
 
   useEffect(() => {
     function onUnload() {
-      navigator.sendBeacon?.(
-        `/api/transcriptions/${id}`,
-        new Blob([JSON.stringify({ title, edited_text: text })], { type: "application/json" })
-      );
+      fetch(`/api/transcriptions/${id}`, {
+        method: "PATCH",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, edited_text: text }),
+      }).catch(() => undefined);
     }
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);

@@ -98,49 +98,33 @@ def generate_document(text: str, doc_type: str) -> str:
     if not settings.openai_api_key:
         raise SummaryError("OPENAI_API_KEY mangler. Tilføj den i .env for at kunne generere dokumenter.")
 
-    from openai import APIError, OpenAI, RateLimitError  # type: ignore
+    from openai import OpenAI
 
-    client = OpenAI(api_key=settings.openai_api_key)
-    system = _SYSTEM_PROMPTS[doc_type]
-    user = f"Her er transskriberingen:\n\n{text.strip()}"
+    from .transcription.base import PermanentEngineError
+    from .transcription.openai_engine import translate_openai_error
+
+    client = OpenAI(api_key=settings.openai_api_key, timeout=300, max_retries=0)
+    messages = [
+        {"role": "system", "content": _SYSTEM_PROMPTS[doc_type]},
+        {"role": "user", "content": f"Her er transskriberingen:\n\n{text.strip()}"},
+    ]
 
     backoff = 4.0
-    last_error: Exception | None = None
     for attempt in range(1, 4):
         try:
             response = client.chat.completions.create(
-                model=settings.summary_model,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-                temperature=0.3,
+                model=settings.summary_model, messages=messages, temperature=0.3
             )
-            content = (response.choices[0].message.content or "").strip()
-            if not content:
-                raise SummaryError("Modellen returnerede et tomt svar. Prøv igen.")
-            return content
-        except RateLimitError as exc:  # type: ignore
-            last_error = exc
-            if attempt < 3:
-                time.sleep(backoff)
-                backoff *= 2
-                continue
-            raise SummaryError(f"OpenAI har midlertidig kødannelse. Prøv igen om lidt.") from exc
-        except APIError as exc:  # type: ignore
-            last_error = exc
-            status = getattr(exc, "status_code", 500)
-            if attempt < 3 and status >= 500:
-                time.sleep(backoff)
-                backoff *= 2
-                continue
-            raise SummaryError(f"OpenAI API-fejl: {exc}") from exc
-        except Exception as exc:
-            last_error = exc
-            if attempt < 3:
-                time.sleep(backoff)
-                backoff *= 2
-                continue
-            raise SummaryError(f"Genereringen fejlede: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001
+            err = translate_openai_error(exc)
+            if isinstance(err, PermanentEngineError) or attempt == 3:
+                raise SummaryError(str(err)) from exc
+            time.sleep(backoff)
+            backoff *= 2
+            continue
+        content = (response.choices[0].message.content or "").strip()
+        if not content:
+            raise SummaryError("Modellen returnerede et tomt svar. Prøv igen.")
+        return content
 
-    raise SummaryError(f"Genereringen fejlede efter flere forsøg: {last_error}")
+    raise SummaryError("Genereringen fejlede. Prøv igen.")

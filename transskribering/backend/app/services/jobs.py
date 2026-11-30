@@ -17,7 +17,7 @@ from ..models import AudioChunk, TranscriptionDocument, TranscriptionJob
 from . import audio as audio_svc
 from . import postprocess
 from .transcription import get_engine
-from .transcription.base import TranscriptionResult
+from .transcription.base import PermanentEngineError, TranscriptionResult
 
 log = logging.getLogger("transskribering.jobs")
 _active_jobs: set[str] = set()
@@ -166,10 +166,12 @@ def _process(db, job: TranscriptionJob) -> None:
                 chunk.error_message = str(exc)[:500]
                 db.add(chunk)
                 db.commit()
-                if attempt >= max_attempts:
+                if isinstance(exc, PermanentEngineError) or attempt >= max_attempts:
                     chunk.status = "failed"
                     db.add(chunk)
                     db.commit()
+                    if isinstance(exc, PermanentEngineError):
+                        raise
                     raise RuntimeError(
                         f"Lyddel {chunk.chunk_number} kunne ikke transskriberes: {exc}"
                     ) from exc

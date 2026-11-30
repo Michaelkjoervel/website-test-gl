@@ -7,6 +7,14 @@ from pathlib import Path
 from typing import List, Optional
 
 
+class EngineError(RuntimeError):
+    """Midlertidig fejl — det giver mening at prøve igen."""
+
+
+class PermanentEngineError(EngineError):
+    """Fejl som genforsøg ikke kan løse (manglende/ugyldig nøgle, manglende kredit)."""
+
+
 @dataclass
 class Segment:
     start_seconds: float

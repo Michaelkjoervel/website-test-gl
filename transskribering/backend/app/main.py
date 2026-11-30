@@ -64,6 +64,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "engine": settings.transcription_engine,
+        "ready": settings.transcription_engine != "openai" or bool(settings.openai_api_key),
         "max_duration_seconds": settings.max_audio_duration_seconds,
         "max_upload_mb": settings.max_upload_size_mb,
         "audio_retention": settings.audio_retention,

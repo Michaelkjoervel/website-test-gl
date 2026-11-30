@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dropzone } from "../components/Dropzone";
 import { ProgressBar } from "../components/ProgressBar";
-import { startJob, uploadFile } from "../lib/api";
+import { getHealth, startJob, uploadFile } from "../lib/api";
 import { formatDuration, formatFileSize } from "../lib/format";
 import type { JobOut, TimestampMode, TranscriptionMode } from "../lib/types";
 
@@ -27,6 +27,19 @@ export function UploadPage() {
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notReady, setNotReady] = useState<string | null>(null);
+
+  useEffect(() => {
+    getHealth()
+      .then((h) =>
+        setNotReady(
+          h.ready
+            ? null
+            : "Systemet mangler en OpenAI-nøgle og kan derfor ikke transskribere endnu. Start systemet med start.sh og indsæt din nøgle, når du bliver spurgt."
+        )
+      )
+      .catch(() => setNotReady("Serveren svarer ikke. Tjek at systemet er startet, og genindlæs siden."));
+  }, []);
 
   function pickFile(picked: File) {
     setFile(picked);
@@ -74,6 +87,10 @@ export function UploadPage() {
           Upload en lydfil på op til 2 timer, og få den transskriberet til dansk tekst.
         </p>
       </header>
+
+      {notReady && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{notReady}</div>
+      )}
 
       <section className="card">
         {!file ? (
@@ -177,7 +194,7 @@ export function UploadPage() {
                 generere en transskribering. Den slettes automatisk efter den opbevaringsperiode, der er valgt på
                 serveren.
               </p>
-              <button type="button" className="btn-primary" onClick={handleStart} disabled={submitting}>
+              <button type="button" className="btn-primary" onClick={handleStart} disabled={submitting || !!notReady}>
                 {submitting ? "Starter…" : "Start transskribering"}
               </button>
             </div>

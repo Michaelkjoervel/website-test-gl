@@ -35,3 +35,8 @@ def test_list_jobs(client):
     r = client.get("/api/transcriptions")
     assert r.status_code == 200
     assert isinstance(r.json(), list)
+
+
+def test_health_reports_ready_flag(client):
+    body = client.get("/api/health").json()
+    assert body["ready"] is True  # dummy-motoren kræver ingen nøgle

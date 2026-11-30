@@ -70,6 +70,18 @@ export function uploadFile(file: File, options: UploadOptions): Promise<JobOut> 
   });
 }
 
+export interface Health {
+  status: string;
+  engine: string;
+  ready: boolean;
+  max_upload_mb: number;
+}
+
+export async function getHealth(): Promise<Health> {
+  const res = await fetch(`${BASE}/health`);
+  return jsonOrThrow<Health>(res);
+}
+
 export async function startJob(id: string): Promise<JobStatusOut> {
   const res = await fetch(`${BASE}/transcriptions/${id}/start`, { method: "POST" });
   return jsonOrThrow<JobStatusOut>(res);

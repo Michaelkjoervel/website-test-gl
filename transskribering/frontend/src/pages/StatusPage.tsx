@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ProgressBar } from "../components/ProgressBar";
-import { getJobStatus } from "../lib/api";
+import { getJobStatus, startJob } from "../lib/api";
 import { statusLabel } from "../lib/format";
 import type { JobStatusOut } from "../lib/types";
 
@@ -23,6 +23,21 @@ export function StatusPage() {
   const [status, setStatus] = useState<JobStatusOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const [pollKey, setPollKey] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      await startJob(id);
+      setStatus(null);
+      setPollKey((k) => k + 1);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Kunne ikke genstarte transskriberingen.");
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -51,7 +66,7 @@ export function StatusPage() {
       cancelled = true;
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
-  }, [id, navigate]);
+  }, [id, navigate, pollKey]);
 
   if (!status && !error) {
     return <div className="card text-center text-slate-600">Henter status…</div>;
@@ -66,8 +81,11 @@ export function StatusPage() {
             {status.error_message ?? "Der opstod en fejl. Prøv igen, eller upload en anden fil."}
           </p>
           <div className="mt-4 flex gap-3">
-            <Link to="/" className="btn-primary">
-              Prøv igen
+            <button type="button" className="btn-primary" onClick={retry} disabled={retrying}>
+              {retrying ? "Starter…" : "Prøv igen"}
+            </button>
+            <Link to="/" className="btn-secondary">
+              Upload en anden fil
             </Link>
             <Link to="/historik" className="btn-secondary">
               Se mine transskriberinger
