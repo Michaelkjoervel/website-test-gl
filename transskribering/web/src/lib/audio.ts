@@ -13,7 +13,34 @@ export const ACCEPTED_EXTENSIONS = [".mp3", ".wav", ".m4a", ".mp4", ".mpeg", ".m
 
 export class AudioError extends Error {}
 
+/** FFmpeg-workeren afviser med ren tekst, ikke Error. Gør det til en dansk besked med teknisk detalje. */
+export function describeError(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err) return err;
+  try {
+    return JSON.stringify(err) || "ukendt fejl";
+  } catch {
+    return "ukendt fejl";
+  }
+}
+
+function audioError(what: string, err: unknown): AudioError {
+  if (err instanceof AudioError) return err;
+  return new AudioError(`${what} (teknisk detalje: ${describeError(err).slice(0, 200)})`);
+}
+
 let ffmpegPromise: Promise<FFmpeg> | null = null;
+
+/** Smid den nuværende FFmpeg-instans væk, så næste forsøg starter med en frisk. */
+export async function resetFFmpeg(): Promise<void> {
+  const current = ffmpegPromise;
+  ffmpegPromise = null;
+  try {
+    (await current)?.terminate();
+  } catch {
+    /* allerede væk */
+  }
+}
 
 export function loadFFmpeg(): Promise<FFmpeg> {
   if (!ffmpegPromise) {
@@ -24,7 +51,7 @@ export function loadFFmpeg(): Promise<FFmpeg> {
       return ff;
     })().catch((err) => {
       ffmpegPromise = null;
-      throw new AudioError(`Lydværktøjet kunne ikke indlæses. Genindlæs siden og prøv igen. (${err?.message ?? err})`);
+      throw audioError("Lydværktøjet kunne ikke indlæses. Genindlæs siden og prøv igen.", err);
     });
   }
   return ffmpegPromise;
@@ -69,13 +96,17 @@ function parseDuration(log: string): number | null {
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
-async function runCollectingLog(ff: FFmpeg, args: string[]): Promise<{ code: number; log: string }> {
+async function runCollectingLog(ff: FFmpeg, args: string[], what: string): Promise<{ code: number; log: string }> {
   const lines: string[] = [];
   const onLog = ({ message }: { message: string }) => lines.push(message);
   ff.on("log", onLog);
   try {
     const code = await ff.exec(args);
     return { code, log: lines.join("\n") };
+  } catch (err) {
+    console.error("FFmpeg fejlede", { args, err, log: lines.slice(-20) });
+    void resetFFmpeg();
+    throw audioError(what, err);
   } finally {
     ff.off("log", onLog);
   }
@@ -95,9 +126,21 @@ export async function prepareAudio(file: File): Promise<PreparedAudio> {
   } catch {
     /* findes allerede */
   }
-  await ff.mount(FFFSType.WORKERFS, { files: [file] }, MOUNT);
-  const input = `${MOUNT}/${file.name}`;
   const created: string[] = [];
+  let input = `${MOUNT}/${file.name}`;
+  try {
+    await ff.mount(FFFSType.WORKERFS, { files: [file] }, MOUNT);
+  } catch (mountErr) {
+    console.warn("WORKERFS fejlede, læser filen ind i hukommelsen i stedet", mountErr);
+    if (file.size > 300 * 1024 * 1024) throw audioError("Filen kunne ikke læses i browseren. Prøv en mindre fil.", mountErr);
+    input = "/kilde" + file.name.slice(file.name.lastIndexOf("."));
+    try {
+      await ff.writeFile(input, new Uint8Array(await file.arrayBuffer()));
+    } catch (err) {
+      throw audioError("Filen kunne ikke læses i browseren.", err);
+    }
+    created.push(input);
+  }
 
   let progressFn: (ratio: number) => void = () => undefined;
   let currentSpan = 1;
@@ -125,7 +168,7 @@ export async function prepareAudio(file: File): Promise<PreparedAudio> {
 
   try {
     // "ffmpeg -i" uden output fejler altid, men skriver varighed og streams i loggen.
-    const probe = await runCollectingLog(ff, ["-hide_banner", "-i", input]);
+    const probe = await runCollectingLog(ff, ["-hide_banner", "-i", input], "Lydfilen kunne ikke analyseres.");
     if (/Invalid data found|could not find codec parameters|moov atom not found/i.test(probe.log)) {
       throw new AudioError("Filen kunne ikke læses. Prøv en anden fil.");
     }
@@ -141,10 +184,10 @@ export async function prepareAudio(file: File): Promise<PreparedAudio> {
       // Fx WebM fra browser-optagere mangler ofte varighed: konvertér hele filen først og mål den.
       currentSpan = 3600;
       const full = "/full.mp3";
-      const res = await runCollectingLog(ff, ["-i", input, "-vn", "-ac", "1", "-ar", "16000", "-b:a", BITRATE, full]);
+      const res = await runCollectingLog(ff, ["-i", input, "-vn", "-ac", "1", "-ar", "16000", "-b:a", BITRATE, full], "Lydfilen kunne ikke konverteres.");
       created.push(full);
       if (res.code !== 0) throw new AudioError("Filen kunne ikke læses. Prøv en anden fil.");
-      const again = await runCollectingLog(ff, ["-hide_banner", "-i", full]);
+      const again = await runCollectingLog(ff, ["-hide_banner", "-i", full], "Lydfilen kunne ikke analyseres.");
       duration = parseDuration(again.log);
       source = full;
       sourceIsConverted = true;
@@ -162,10 +205,18 @@ export async function prepareAudio(file: File): Promise<PreparedAudio> {
       const codecArgs = sourceIsConverted ? ["-c", "copy"] : ["-vn", "-ac", "1", "-ar", "16000", "-b:a", BITRATE];
       const res = await runCollectingLog(ff, [
         "-ss", start.toFixed(3), "-t", (end - start).toFixed(3), "-i", source, ...codecArgs, "-f", "mp3", out,
-      ]);
-      if (res.code !== 0) throw new AudioError(`Lyddel ${index + 1} kunne ikke klargøres.`);
-      const data = (await ff.readFile(out)) as Uint8Array;
-      await ff.deleteFile(out);
+      ], `Lyddel ${index + 1} kunne ikke klargøres.`);
+      if (res.code !== 0) {
+        console.error("FFmpeg-log for fejlet lyddel", res.log.split("\n").slice(-15).join("\n"));
+        throw new AudioError(`Lyddel ${index + 1} kunne ikke klargøres. Prøv igen, eller prøv en anden fil.`);
+      }
+      let data: Uint8Array;
+      try {
+        data = (await ff.readFile(out)) as Uint8Array;
+        await ff.deleteFile(out);
+      } catch (err) {
+        throw audioError(`Lyddel ${index + 1} kunne ikke læses.`, err);
+      }
       if (!data.length) throw new AudioError(`Lyddel ${index + 1} blev tom.`);
       return new Blob([data as Uint8Array<ArrayBuffer>], { type: "audio/mpeg" });
     };

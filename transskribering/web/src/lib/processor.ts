@@ -1,7 +1,7 @@
 // Styrer en transskribering i browseren: klargør lyddele, sender dem til /api/transcribe, samler teksten.
 // Kørslen lever i fanen. Lukkes fanen, stopper den — derfor advarer appen, mens noget kører.
 import { ApiError, transcribeChunk } from "./api";
-import { loadFFmpeg, prepareAudio, type PreparedAudio } from "./audio";
+import { describeError, loadFFmpeg, prepareAudio, type PreparedAudio } from "./audio";
 import { assemble, type ChunkResult } from "./postprocess";
 import { createTranscription, updateTranscription, type TranscriptionPatch } from "./store";
 import type { JobStatus, TimestampMode, TranscriptionMode } from "./types";
@@ -88,7 +88,7 @@ async function transcribeWithRetry(run: Run, blob: Blob, label: string): Promise
       }
     }
   }
-  throw last instanceof Error ? last : new Error("Transskriberingen kunne ikke gennemføres. Prøv igen.");
+  throw last instanceof Error ? last : new Error(`Transskriberingen kunne ikke gennemføres (teknisk detalje: ${describeError(last)}).`);
 }
 
 /** Opret en ny transskribering og start den. Returnerer id'et med det samme. */
@@ -232,7 +232,8 @@ async function execute(run: Run): Promise<void> {
     });
     emit(run, { status: "completed", stepIndex: 6, stepText: STEPS[6], progress: 100 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Transskriberingen kunne ikke gennemføres. Prøv igen.";
+    console.error("Transskriberingen fejlede", err);
+    const message = err instanceof Error ? err.message : `Transskriberingen kunne ikke gennemføres (teknisk detalje: ${describeError(err)}).`;
     emit(run, { status: "failed", error: message });
     await persist(id, { status: "failed", error_message: message });
   } finally {
