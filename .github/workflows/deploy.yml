@@ -53,11 +53,20 @@ jobs:
           VITE_COACH_API_BASE: ${{ vars.VITE_COACH_API_BASE }}
           VITE_COACH_MANAGERS: ${{ vars.VITE_COACH_MANAGERS }}
 
+      # Funktionsafprøvning er også en SELVSTÆNDIG app med sit eget build.
+      # continue-on-error: Et brud her kan aldrig vælte de andre værktøjer.
+      - name: Byg funktionsafprøvning
+        id: funktionsafproevning
+        continue-on-error: true
+        working-directory: funktionsafproevning
+        run: npm ci && npm run build
+
       # Saml ét samlet site:
       #   - tidsregistreringen (anden branch) i roden -> /app.html bevares uændret
       #   - estimatet (denne branch) under /estimat/
       #   - dokumenttjek (selvstændigt, statisk værktøj) under /dokumenttjek/
       #   - salgscoach (selvstændig app) under /salgscoach/
+      #   - funktionsafprøvning (selvstændig app) under /funktionsafproevning/
       - name: Saml samlet site
         run: |
           rm -rf _site
@@ -73,6 +82,12 @@ jobs:
             cp -r salgscoach/dist/. _site/salgscoach/
           else
             echo "::warning::salgscoach blev ikke bygget – springes over i dette deploy."
+          fi
+          if [ -d funktionsafproevning/dist ]; then
+            mkdir -p _site/funktionsafproevning
+            cp -r funktionsafproevning/dist/. _site/funktionsafproevning/
+          else
+            echo "::warning::funktionsafprøvning blev ikke bygget – springes over i dette deploy."
           fi
 
       - uses: actions/configure-pages@v5
