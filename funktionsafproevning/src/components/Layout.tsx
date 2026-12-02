@@ -1,4 +1,4 @@
-import { Link, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 
 export default function Layout() {
   return (
@@ -9,6 +9,12 @@ export default function Layout() {
             <img src="./logo.jpg" alt="green light" className="h-8 w-auto" />
             <span className="border-l border-surface-line pl-3 text-sm font-medium text-ink-soft">Funktionsafprøvning</span>
           </Link>
+          <NavLink
+            to="/indstillinger"
+            className={({ isActive }) => `ml-auto rounded-xl px-3 py-2 text-sm font-medium ${isActive ? "bg-brand-50 text-ink" : "text-ink-soft hover:bg-surface-soft"}`}
+          >
+            Indstillinger
+          </NavLink>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6 pb-24">

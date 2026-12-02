@@ -1,11 +1,13 @@
 import { useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { download, exportBackup, importBackup, saveProject, useProjects } from "../lib/storage";
-import { newProject, summarize } from "../lib/room";
+import { download, exportBackup, importBackup, saveProject, useProjects, useSettings } from "../lib/storage";
+import { newProject } from "../lib/room";
+import { projectProgress } from "../lib/tests";
 import { fmtDate } from "../lib/format";
 
 export default function ProjectList() {
   const projects = useProjects();
+  const settings = useSettings();
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -17,7 +19,9 @@ export default function ProjectList() {
 
   async function onImport(file: File) {
     try {
-      const n = importBackup(await file.text());
+      const n = importBackup(await file.text(), () =>
+        confirm("Backupfilen indeholder også indstillinger (kriterier, luxkrav og tekster). Vil du overskrive dine nuværende indstillinger med dem?"),
+      );
       alert(`${n} ${n === 1 ? "projekt" : "projekter"} er hentet ind.`);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Filen kunne ikke læses.");
@@ -29,7 +33,7 @@ export default function ProjectList() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Funktionsafprøvning</h1>
-          <p className="mt-1 text-sm text-ink-soft">Luxmåling af belysningsanlæg – fra målenet til færdig rapport.</p>
+          <p className="mt-1 text-sm text-ink-soft">Funktionsafprøvning af belysningsanlæg – fra kontrol og luxmåling til færdig rapport.</p>
         </div>
         <button className="btn-primary" onClick={create}>
           + Nyt projekt
@@ -39,7 +43,7 @@ export default function ProjectList() {
       {projects.length === 0 ? (
         <div className="card p-8 text-center">
           <p className="font-semibold text-ink">Der er ingen projekter endnu</p>
-          <p className="mt-1 text-sm text-ink-soft">Opret et projekt, tilføj lokalerne, og indtast målingerne direkte på stedet.</p>
+          <p className="mt-1 text-sm text-ink-soft">Opret et projekt, tilføj rummene, og registrér kontroller og målinger direkte på stedet.</p>
           <button className="btn-primary mt-5" onClick={create}>
             Opret første projekt
           </button>
@@ -47,18 +51,20 @@ export default function ProjectList() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {projects.map((p) => {
-            const verdicts = p.rooms.map((r) => summarize(r).verdict);
-            const done = verdicts.filter((v) => v === "pass" || v === "tolerance").length;
-            const failed = verdicts.filter((v) => v === "fail").length;
+            const prog = projectProgress(p, settings);
             return (
               <li key={p.id}>
                 <Link to={`/projekt/${p.id}`} className="card block p-5 transition-shadow hover:shadow-glow">
                   <p className="font-semibold text-ink">{p.name || "Projekt uden navn"}</p>
                   <p className="mt-0.5 text-sm text-ink-soft">{[p.client, p.address].filter(Boolean).join(" · ") || "Ingen kunde eller adresse"}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
-                    <span>{p.rooms.length} {p.rooms.length === 1 ? "lokale" : "lokaler"}</span>
-                    {done > 0 && <span className="chip bg-ok-50 text-ok-700">{done} godkendt</span>}
-                    {failed > 0 && <span className="chip bg-danger-50 text-danger-700">{failed} ikke godkendt</span>}
+                    <span>{p.rooms.length} rum</span>
+                    {prog.required > 0 && (
+                      <span className={`chip ${prog.done === prog.required ? "bg-ok-50 text-ok-700" : "bg-surface-soft text-ink-soft"}`}>
+                        {prog.done} af {prog.required} kontroller
+                      </span>
+                    )}
+                    {prog.failed > 0 && <span className="chip bg-danger-50 text-danger-700">{prog.failed} med fejl</span>}
                     <span className="ml-auto">Rettet {fmtDate(p.updatedAt)}</span>
                   </div>
                 </Link>

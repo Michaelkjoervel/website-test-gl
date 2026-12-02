@@ -6,90 +6,143 @@
  * med en database (f.eks. Supabase), når login kommer, uden at røre UI'et.
  */
 import { useSyncExternalStore } from "react";
-import type { Project } from "../types";
+import type { Project, Settings } from "../types";
+import { DEFAULT_SETTINGS } from "./defaults";
+import { normalizeProject } from "./room";
 
-const KEY = "gl-fa:v1:projects";
+const PROJECTS_KEY = "gl-fa:v1:projects";
+const SETTINGS_KEY = "gl-fa:v1:settings";
 const BACKUP_FORMAT = "green-light-funktionsafproevning";
 
-type Listener = () => void;
-const listeners = new Set<Listener>();
-let cache: Project[] | null = null;
+function createStore<T>(key: string, parse: (raw: unknown) => T, fallback: () => T) {
+  const listeners = new Set<() => void>();
+  let cache: T | null = null;
 
-function read(): Project[] {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(KEY);
-    cache = raw ? (JSON.parse(raw) as Project[]) : [];
-  } catch {
-    cache = [];
-  }
-  return cache;
-}
-
-function write(projects: Project[]) {
-  cache = projects;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(projects));
-  } catch (e) {
-    alert("Kunne ikke gemme på enheden. Lageret kan være fuldt – tag en backup og slet gamle projekter.");
-    throw e;
-  }
-  listeners.forEach((l) => l());
-}
-
-function subscribe(l: Listener) {
-  listeners.add(l);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY) {
-      cache = null;
-      l();
+  const read = (): T => {
+    if (cache !== null) return cache;
+    try {
+      const raw = localStorage.getItem(key);
+      cache = raw ? parse(JSON.parse(raw)) : fallback();
+    } catch {
+      cache = fallback();
     }
+    return cache;
   };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
+
+  const write = (value: T) => {
+    cache = value;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      alert("Kunne ikke gemme på enheden. Lageret kan være fuldt. Tag en backup, og slet gamle projekter.");
+      throw e;
+    }
+    listeners.forEach((l) => l());
+  };
+
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === key) {
+        cache = null;
+        l();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      listeners.delete(l);
+      window.removeEventListener("storage", onStorage);
+    };
+  };
+
+  return { read, write, subscribe };
+}
+
+const projects = createStore<Project[]>(
+  PROJECTS_KEY,
+  (raw) => (Array.isArray(raw) ? raw.map((p) => normalizeProject(p as Partial<Project>)) : []),
+  () => [],
+);
+
+export function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings {
+  const s = raw ?? {};
+  return {
+    company: { ...DEFAULT_SETTINGS.company, ...(s.company ?? {}) },
+    tests: DEFAULT_SETTINGS.tests.map((d) => ({ ...d, ...(s.tests?.find((t) => t.key === d.key) ?? {}) })),
+    roomTypes: Array.isArray(s.roomTypes) ? s.roomTypes : DEFAULT_SETTINGS.roomTypes,
+    samplePercent: typeof s.samplePercent === "number" && s.samplePercent > 0 ? s.samplePercent : DEFAULT_SETTINGS.samplePercent,
+    methodText: s.methodText ?? DEFAULT_SETTINGS.methodText,
+    disclaimer: s.disclaimer ?? DEFAULT_SETTINGS.disclaimer,
   };
 }
+
+const settings = createStore<Settings>(
+  SETTINGS_KEY,
+  (raw) => normalizeSettings(raw as Partial<Settings>),
+  () => normalizeSettings(null),
+);
+
+// ---------------------------------------------------------------------------
 
 export function useProjects(): Project[] {
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(projects.subscribe, projects.read, projects.read);
 }
 
 export function useProject(id: string | undefined): Project | undefined {
-  const all = useProjects();
-  return all.find((p) => p.id === id);
+  return useProjects().find((p) => p.id === id);
+}
+
+export function useSettings(): Settings {
+  return useSyncExternalStore(settings.subscribe, settings.read, settings.read);
+}
+
+export function getSettings(): Settings {
+  return settings.read();
+}
+
+export function saveSettings(s: Settings) {
+  settings.write(s);
 }
 
 export function saveProject(project: Project) {
   const updated = { ...project, updatedAt: new Date().toISOString() };
-  const all = read();
+  const all = projects.read();
   const i = all.findIndex((p) => p.id === project.id);
-  write(i >= 0 ? all.map((p, j) => (j === i ? updated : p)) : [updated, ...all]);
+  projects.write(i >= 0 ? all.map((p, j) => (j === i ? updated : p)) : [updated, ...all]);
 }
 
 export function deleteProject(id: string) {
-  write(read().filter((p) => p.id !== id));
+  projects.write(projects.read().filter((p) => p.id !== id));
 }
 
-export function exportBackup(projects: Project[] = read()): string {
+export function exportBackup(): string {
   return JSON.stringify(
-    { format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), projects },
+    {
+      format: BACKUP_FORMAT,
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      settings: settings.read(),
+      projects: projects.read(),
+    },
     null,
     2,
   );
 }
 
-/** Importerer en backupfil. Projekter med samme id overskrives. Returnerer antal importerede. */
-export function importBackup(text: string): number {
+/**
+ * Importerer en backupfil. Projekter med samme id overskrives.
+ * Indstillinger i filen overtages kun, hvis brugeren siger ja.
+ */
+export function importBackup(text: string, includeSettings: (has: boolean) => boolean): number {
   const data = JSON.parse(text);
   if (data?.format !== BACKUP_FORMAT || !Array.isArray(data.projects)) {
     throw new Error("Filen er ikke en backup fra Funktionsafprøvning.");
   }
-  const incoming = data.projects as Project[];
-  const byId = new Map(read().map((p) => [p.id, p]));
+  const incoming = (data.projects as Partial<Project>[]).map(normalizeProject);
+  const byId = new Map(projects.read().map((p) => [p.id, p]));
   for (const p of incoming) byId.set(p.id, p);
-  write([...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  projects.write([...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  if (data.settings && includeSettings(true)) settings.write(normalizeSettings(data.settings));
   return incoming.length;
 }
 

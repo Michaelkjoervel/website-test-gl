@@ -71,3 +71,45 @@ export function NumberInput({
     </div>
   );
 }
+
+export function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-surface-line bg-white px-3 py-2.5 text-sm text-ink-soft has-[:checked]:border-brand-400 has-[:checked]:bg-brand-50 has-[:checked]:text-ink">
+      <input type="checkbox" className="h-5 w-5 shrink-0 accent-brand-500" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** Række af knapper, hvor én (eller ingen) er valgt. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  allowNone = false,
+}: {
+  value: T | null;
+  options: { value: T; label: string; activeClass?: string }[];
+  onChange: (v: T | null) => void;
+  allowNone?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const active = value === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onChange(active && allowNone ? null : o.value)}
+            className={`min-w-[4.5rem] rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${
+              active ? o.activeClass ?? "border-brand-500 bg-brand-50 text-ink" : "border-surface-line bg-white text-ink-mute hover:text-ink"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
