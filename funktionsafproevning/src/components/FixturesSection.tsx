@@ -27,6 +27,9 @@ export default function FixturesSection({
         <p className="section-title">4 · Ny belysning i rummet</p>
         {totalFixtures(room) > 0 && <span className="text-sm text-ink-soft">{fmt(totalFixtures(room))} armaturer i alt</span>}
       </div>
+      {room.plan && project.fixtureTypes.length > 0 && (
+        <p className="hint mt-1">Armaturer, der sættes på plantegningen, tælles automatisk med her.</p>
+      )}
       {project.fixtureTypes.length === 0 ? (
         <p className="hint mt-2">
           Der er ingen armaturtyper i projektet endnu. Tilføj dem på <Link to={`/projekt/${project.id}`} className="underline">projektsiden</Link>.

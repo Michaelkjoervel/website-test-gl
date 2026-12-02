@@ -45,4 +45,39 @@ assert.equal(judgeMean(449, 500), "fail");
 assert.equal(judgeRoom(computeStats([[100, 500], [600, 800]], 2, 2), 500, 0.6), "fail");
 assert.deepEqual(resizeValues([[1, 2], [3, 4]], 1, 3), [[1, 2, null]]);
 
+// --- Rum tegnet på plantegning (polygoner) ---
+const { polygonLayout, principalAngle, pointInPolygon } = await import("../src/lib/geometry.ts");
+
+// Lige rektangel 7,00 × 8,20 m skal give præcis samme net som arket.
+const rect = [[0, 0], [7, 0], [7, 8.2], [0, 8.2]];
+const L1 = polygonLayout(rect, 0.5, "nearest");
+assert.equal(L1.grid.cols, 8);
+assert.equal(L1.grid.rows, 9);
+assert.equal(L1.active, 72);
+assert.ok(L1.isRect);
+assert.equal(cm(L1.points[0][0][0]), 87.5);
+assert.equal(cm(L1.points[0][0][1]), 90.0);
+
+// Samme rum drejet 30° giver samme antal punkter, og de ligger inde i rummet.
+const a = (30 * Math.PI) / 180;
+const rot = rect.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a) + 20, x * Math.sin(a) + y * Math.cos(a) + 5]);
+const L2 = polygonLayout(rot, 0.5, "nearest");
+assert.equal(L2.active, 72);
+assert.ok(Math.abs(principalAngle(rot) - (-60 * Math.PI) / 180 + Math.PI / 2) < 1e-9 || Math.abs(Math.abs(principalAngle(rot)) - (30 * Math.PI) / 180) < 1e-9);
+for (const row of L2.points) for (const p of row) assert.ok(pointInPolygon(p, rot));
+
+// L-formet rum: 10 × 10 m minus et hjørne på 5 × 5 m. Punkter i det manglende hjørne udelades.
+const Lshape = [[0, 0], [10, 0], [10, 5], [5, 5], [5, 10], [0, 10]];
+const L3 = polygonLayout(Lshape, 0.5, "nearest");
+assert.ok(L3.active < L3.grid.rows * L3.grid.cols);
+L3.points.forEach((row, r) => row.forEach((p, c) => {
+  if (L3.mask[r][c]) assert.ok(!(p[0] > 5 && p[1] > 5), "punkt i det manglende hjørne");
+}));
+console.log(`✓ Polygoner: rektangel 72 pkt., drejet 72 pkt., L-rum ${L3.active} af ${L3.grid.rows * L3.grid.cols} pkt.`);
+
+// Statistik med maske
+const sm = computeStats([[100, 999], [300, 500]], 2, 2, [[true, false], [true, true]]);
+assert.equal(sm.total, 3);
+assert.equal(sm.mean, 300);
+
 console.log("Alle selvtest bestået.");

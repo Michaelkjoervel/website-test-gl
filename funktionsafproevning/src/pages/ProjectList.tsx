@@ -19,7 +19,7 @@ export default function ProjectList() {
 
   async function onImport(file: File) {
     try {
-      const n = importBackup(await file.text(), () =>
+      const n = await importBackup(await file.text(), () =>
         confirm("Backupfilen indeholder også indstillinger (kriterier, luxkrav og tekster). Vil du overskrive dine nuværende indstillinger med dem?"),
       );
       alert(`${n} ${n === 1 ? "projekt" : "projekter"} er hentet ind.`);
@@ -84,7 +84,7 @@ export default function ProjectList() {
           <button
             className="btn-outline"
             disabled={projects.length === 0}
-            onClick={() => download(`funktionsafproevning-backup-${new Date().toISOString().slice(0, 10)}.json`, exportBackup())}
+            onClick={async () => download(`funktionsafproevning-backup-${new Date().toISOString().slice(0, 10)}.json`, await exportBackup())}
           >
             Gem backup
           </button>

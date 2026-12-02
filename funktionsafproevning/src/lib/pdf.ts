@@ -15,7 +15,10 @@
  */
 import jsPDF from "jspdf";
 import autoTable, { type CellHookData } from "jspdf-autotable";
-import type { Project, Room, Settings, TestKey, TestStatus } from "../types";
+import type { Plan, Project, Room, Settings, TestKey, TestStatus } from "../types";
+import { cropToDataUrl, renderPlanPage, type RenderedPage } from "./pdfRender";
+import { pointsOnPlan, roomsOnPlan } from "./plan";
+import { polygonCentroid } from "./geometry";
 import { TEST_KEYS } from "../types";
 import { judgeMean, judgeU0, pointLabel, resizeValues, type Grid, type Verdict } from "./grid";
 import { fmt, fmtDate, fmtDateTime } from "./format";
@@ -51,6 +54,7 @@ const VERDICT_RGB: Record<Verdict, RGB> = {
   fail: [148, 42, 51],
   incomplete: [107, 116, 102],
   none: [107, 116, 102],
+  noreq: [133, 92, 28],
 };
 const STATUS_RGB: Record<TestStatus, RGB> = {
   ok: [44, 106, 54],
@@ -641,7 +645,21 @@ function fixturesPage(doc: jsPDF, project: Project) {
 // 4. Rumside med fuldt luxmålenet (også tomme luxmåleark)
 // ---------------------------------------------------------------------------
 
-function roomPage(doc: jsPDF, project: Project, room: Room, blank: boolean) {
+type PlanImages = Map<string, RenderedPage>;
+
+async function loadPlanImages(project: Project, plans: Plan[] = project.plans): Promise<PlanImages> {
+  const out: PlanImages = new Map();
+  for (const plan of plans) {
+    try {
+      out.set(plan.id, await renderPlanPage(plan.id, plan.pageIndex));
+    } catch {
+      // Filen findes ikke på enheden – tegningen springes over.
+    }
+  }
+  return out;
+}
+
+function roomPage(doc: jsPDF, project: Project, room: Room, blank: boolean, images: PlanImages) {
   brandHeader(doc, project);
   const PAGE_W = pw(doc);
   const PAGE_H = ph(doc);
@@ -675,16 +693,21 @@ function roomPage(doc: jsPDF, project: Project, room: Room, blank: boolean) {
     room.requiredMean != null ? `middelværdi ${fmt(room.requiredMean)} lx` : null,
     room.requiredU0 != null ? `U0 min. ${m2(room.requiredU0)}` : null,
   ].filter(Boolean);
+  const plan = room.plan ? project.plans.find((x) => x.id === room.plan!.planId) : undefined;
+  const planImg = plan ? images.get(plan.id) : undefined;
+  const layout = summarize({ ...room, luxMethod: "grid" }).layout;
   doc.setFont("helvetica", "bold");
   doc.text(
-    `Rummål: ${m2(room.roomWidth)} × ${m2(room.roomDepth)} m   |   Aktivitetsområde: ${m2(grid.areaWidth)} × ${m2(grid.areaDepth)} m`,
+    layout
+      ? `Rummål (omskrevet): ${m2(layout.width)} × ${m2(layout.depth)} m${layout.isRect ? "" : " · fri form"}   |   Aktivitetsområde: ${m2(grid.areaWidth)} × ${m2(grid.areaDepth)} m`
+      : `Rummål: ${m2(room.roomWidth)} × ${m2(room.roomDepth)} m   |   Aktivitetsområde: ${m2(grid.areaWidth)} × ${m2(grid.areaDepth)} m`,
     M,
     y,
   );
   doc.setFont("helvetica", "normal");
   y += 5;
   doc.text(
-    `Net: ${grid.cols} kolonner × ${grid.rows} rækker = ${grid.cols * grid.rows} punkter   |   Krav: ${reqParts.join(", ") || "ikke angivet"}`,
+    `Net: ${grid.cols} kolonner × ${grid.rows} rækker = ${layout ? `${layout.active} punkter i rummet` : `${grid.cols * grid.rows} punkter`}   |   Krav: ${reqParts.join(", ") || "ikke angivet"}`,
     M,
     y,
   );
@@ -696,11 +719,20 @@ function roomPage(doc: jsPDF, project: Project, room: Room, blank: boolean) {
     y,
   );
   y += 4.5;
-  doc.text(`Første punkt A1: ${cm1(grid.firstX)} cm fra venstre væg og ${cm1(grid.firstY)} cm fra øverste væg.`, M, y);
+  doc.text(
+    layout
+      ? `Placering: se punkterne på tegningen "${plan?.name ?? ""}".${layout.isRect ? "" : " Punkter uden for rummet og i randzonen er udeladt."}`
+      : `Første punkt A1: ${cm1(grid.firstX)} cm fra venstre væg og ${cm1(grid.firstY)} cm fra øverste væg.`,
+    M,
+    y,
+  );
   y += 4;
 
   const values = resizeValues(room.values, grid.rows, grid.cols);
-  const planBottom = drawPlan(doc, room, grid, blank ? null : values, y + 4, PAGE_H - 92);
+  const planBottom =
+    plan && planImg && layout
+      ? drawPlanCrop(doc, room, plan, planImg, blank ? null : values, y + 4, PAGE_H - 92)
+      : drawPlan(doc, room, grid, blank ? null : values, y + 4, PAGE_H - 92);
 
   let ty = planBottom + 5;
   const c = room.conditions;
@@ -884,6 +916,155 @@ function drawPlan(doc: jsPDF, room: Room, grid: Grid, values: (number | null)[][
   return y0 + h;
 }
 
+/** Udsnit af plantegningen med rummet, målepunkter og (evt.) værdier. Returnerer bund-y. */
+function drawPlanCrop(
+  doc: jsPDF,
+  room: Room,
+  plan: Plan,
+  img: RenderedPage,
+  values: (number | null)[][] | null,
+  top: number,
+  maxBottom: number,
+): number {
+  const CONTENT_W = pw(doc) - 2 * M;
+  const poly = room.plan!.polygon;
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  const bw = Math.max(...xs) - Math.min(...xs);
+  const bh = Math.max(...ys) - Math.min(...ys);
+  const pad = Math.max(bw, bh) * 0.1;
+  const cx0 = Math.max(0, Math.min(...xs) - pad);
+  const cy0 = Math.max(0, Math.min(...ys) - pad);
+  const cw = Math.min(plan.width, Math.max(...xs) + pad) - cx0;
+  const ch = Math.min(plan.height, Math.max(...ys) + pad) - cy0;
+  const s = Math.min(CONTENT_W / cw, (maxBottom - top) / ch);
+  const w = cw * s;
+  const h = ch * s;
+  const x0 = M + (CONTENT_W - w) / 2;
+  const y0 = top;
+  doc.addImage(cropToDataUrl(img, cx0, cy0, cw, ch), "JPEG", x0, y0, w, h);
+  doc.setDrawColor(200, 205, 195);
+  doc.setLineWidth(0.2);
+  doc.rect(x0, y0, w, h);
+  const X = (ux: number) => x0 + (ux - cx0) * s;
+  const Y = (uy: number) => y0 + (uy - cy0) * s;
+
+  doc.setDrawColor(...BRAND_DARK);
+  doc.setLineWidth(0.6);
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    doc.line(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]));
+  }
+
+  const pts = pointsOnPlan(room, plan);
+  if (!pts) return y0 + h;
+  let cell = Infinity;
+  if (pts.pts[0]?.length > 1) cell = Math.hypot(pts.pts[0][1][0] - pts.pts[0][0][0], pts.pts[0][1][1] - pts.pts[0][0][1]) * s;
+  if (pts.pts.length > 1) cell = Math.min(cell, Math.hypot(pts.pts[1][0][0] - pts.pts[0][0][0], pts.pts[1][0][1] - pts.pts[0][0][1]) * s);
+  if (!Number.isFinite(cell)) cell = 10;
+  const valueSize = Math.max(4.5, Math.min(9, cell * 0.55));
+  const labelSize = Math.max(3.5, valueSize * 0.65);
+  pts.pts.forEach((row, r) =>
+    row.forEach((q, c) => {
+      if (!pts.mask[r][c]) return;
+      const px = X(q[0]);
+      const py = Y(q[1]);
+      doc.setFillColor(30, 50, 60);
+      doc.circle(px, py, Math.min(0.5, cell * 0.05), "F");
+      if (cell >= 7) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(labelSize);
+        setColor(doc, MUTE);
+        doc.text(pointLabel(r, c), px, py - cell * 0.16, { align: "center" });
+      }
+      const v = values?.[r]?.[c];
+      if (values && typeof v === "number") {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(valueSize);
+        setColor(doc, INK);
+        doc.text(fmt(v, v < 10 ? 1 : 0), px, py + cell * 0.28, { align: "center" });
+      } else if (!values) {
+        doc.setDrawColor(120, 120, 120);
+        doc.setLineWidth(0.15);
+        doc.line(px - cell * 0.3, py + cell * 0.3, px + cell * 0.3, py + cell * 0.3);
+      }
+    }),
+  );
+  return y0 + h;
+}
+
+/** Hele plantegningen med rum, linjenumre, sensorer og armaturer. */
+function planOverviewPage(doc: jsPDF, project: Project, plan: Plan, img: RenderedPage) {
+  let y = brandHeader(doc, project) + 2;
+  y = heading(doc, `Plantegning: ${plan.name || "uden navn"}`, y + 2, 13) + 2;
+  const W = pw(doc) - 2 * M;
+  const H = ph(doc) - y - 24;
+  const s = Math.min(W / plan.width, H / plan.height);
+  const w = plan.width * s;
+  const h = plan.height * s;
+  const x0 = M + (W - w) / 2;
+  const y0 = y;
+  doc.addImage(cropToDataUrl(img, 0, 0, plan.width, plan.height, 0.8), "JPEG", x0, y0, w, h);
+  doc.setDrawColor(200, 205, 195);
+  doc.setLineWidth(0.2);
+  doc.rect(x0, y0, w, h);
+  const X = (ux: number) => x0 + ux * s;
+  const Y = (uy: number) => y0 + uy * s;
+
+  const rooms = roomsOnPlan(project, plan.id);
+  for (const r of rooms) {
+    const poly = r.plan!.polygon;
+    doc.setDrawColor(...BRAND_DARK);
+    doc.setLineWidth(0.5);
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      doc.line(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]));
+    }
+    const [cx, cy] = polygonCentroid(poly);
+    const no = String(project.rooms.findIndex((x) => x.id === r.id) + 1);
+    doc.setFillColor(...BRAND_DARK);
+    doc.circle(X(cx), Y(cy), 2.6, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(255, 255, 255);
+    doc.text(no, X(cx), Y(cy) + 1, { align: "center" });
+  }
+  for (const m of plan.markers) {
+    const mx = X(m.x);
+    const my = Y(m.y);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(5.5);
+    if (m.kind === "sensor") {
+      doc.setFillColor(76, 143, 245);
+      doc.circle(mx, my, 1.5, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.text("S", mx, my + 0.8, { align: "center" });
+    } else {
+      const i = project.fixtureTypes.findIndex((f) => f.id === m.typeId);
+      doc.setFillColor(...BRAND);
+      doc.rect(mx - 1.4, my - 1.4, 2.8, 2.8, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.text(i >= 0 ? fixtureLetter(i) : "?", mx, my + 0.8, { align: "center" });
+    }
+  }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  setColor(doc, MUTE);
+  const scale = plan.scale
+    ? plan.scale.method === "ratio"
+      ? `Målestok 1:${fmt(plan.scale.ratio)}`
+      : `Målestok sat ud fra mål på ${fmt(plan.scale.lineMeters, 2)} m`
+    : "Målestok ikke sat";
+  doc.text(
+    `Tal i grøn cirkel = linjenummer i oversigten · S = sensor · Bogstav i grøn firkant = armaturtype · ${scale} · Fil: ${plan.fileName}`,
+    M,
+    y0 + h + 5,
+    { maxWidth: W },
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 export async function buildReport(project: Project, settings: Settings): Promise<jsPDF> {
@@ -902,11 +1083,19 @@ export async function buildReport(project: Project, settings: Settings): Promise
     fixturesPage(doc, project);
   }
 
+  const images = await loadPlanImages(project);
+  for (const plan of project.plans) {
+    const img = images.get(plan.id);
+    if (!img || (roomsOnPlan(project, plan.id).length === 0 && plan.markers.length === 0)) continue;
+    doc.addPage("a4", plan.width >= plan.height ? "landscape" : "portrait");
+    planOverviewPage(doc, project, plan, img);
+  }
+
   for (const room of project.rooms) {
     const s = summarize(room);
     if (s.method !== "grid" || !s.grid || !s.stats || s.stats.count === 0) continue;
     doc.addPage("a4", "portrait");
-    roomPage(doc, project, room, false);
+    roomPage(doc, project, room, false, images);
   }
   footers(doc, `${settings.company.name} · Funktionsafprøvning`);
   return doc;
@@ -922,10 +1111,14 @@ export async function buildBlankForm(project: Project, settings: Settings): Prom
 
 export async function buildBlankSheets(project: Project, rooms: Room[] = project.rooms): Promise<jsPDF> {
   await loadLogo();
+  const images = await loadPlanImages(
+    project,
+    project.plans.filter((pl) => rooms.some((r) => r.plan?.planId === pl.id)),
+  );
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   rooms.forEach((room, i) => {
     if (i > 0) doc.addPage("a4", "portrait");
-    roomPage(doc, project, room, true);
+    roomPage(doc, project, room, true, images);
   });
   footers(doc, "Måleark til luxmåling");
   return doc;

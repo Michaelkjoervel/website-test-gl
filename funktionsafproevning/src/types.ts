@@ -47,6 +47,15 @@ export interface InstallInfo {
 
 export type LuxMethod = "points" | "grid";
 
+/** Rummets placering på en plantegning. */
+export interface PlanRef {
+  planId: string;
+  /** Hjørner i tegningens enheder (PDF-punkter på siden, y nedad). */
+  polygon: [number, number][];
+  /** Samme hjørner omregnet til meter med tegningens målestok. */
+  polygonM: [number, number][];
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -85,6 +94,9 @@ export interface Room {
   // Ny belysning
   fixtureCounts: Record<string, number>;
   install: InstallInfo;
+
+  /** Sat, når rummet er tegnet op på en plantegning. */
+  plan: PlanRef | null;
 }
 
 export interface FixtureType {
@@ -97,6 +109,40 @@ export interface FixtureType {
 export interface SensorType {
   id: string;
   name: string;
+}
+
+export interface PlanMarker {
+  id: string;
+  kind: "sensor" | "fixture";
+  /** Id på sensortype eller armaturtype. */
+  typeId: string;
+  x: number;
+  y: number;
+}
+
+export interface PlanScale {
+  /** Meter pr. tegningsenhed (PDF-punkt). */
+  metersPerUnit: number;
+  method: "line" | "ratio";
+  /** Ved "ratio": målestok 1:N. */
+  ratio?: number;
+  /** Ved "line": stregen og dens længde i meter. */
+  line?: [[number, number], [number, number]];
+  lineMeters?: number;
+}
+
+/** En plantegning (én side fra en PDF). Selve filen ligger i IndexedDB. */
+export interface Plan {
+  id: string;
+  name: string;
+  fileName: string;
+  pageIndex: number;
+  pageCount: number;
+  /** Sidens størrelse i PDF-punkter. */
+  width: number;
+  height: number;
+  scale: PlanScale | null;
+  markers: PlanMarker[];
 }
 
 export interface Project {
@@ -116,6 +162,7 @@ export interface Project {
   updatedAt: string;
   sensorTypes: SensorType[];
   fixtureTypes: FixtureType[];
+  plans: Plan[];
   rooms: Room[];
 }
 
