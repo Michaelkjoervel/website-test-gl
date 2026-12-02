@@ -1,0 +1,6 @@
+node_modules
+dist
+.tsbuild
+*.tsbuildinfo
+vite.config.d.ts
+vite.config.js
