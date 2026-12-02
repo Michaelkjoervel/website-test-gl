@@ -90,7 +90,7 @@ export default function RoomPage() {
 
   async function blankSheet() {
     const { buildBlankSheets } = await import("../lib/pdf");
-    download(`maaleark-${slug(r.name || "lokale")}.pdf`, buildBlankSheets(p, [r]).output("blob"));
+    download(`maaleark-${slug(r.name || "lokale")}.pdf`, (await buildBlankSheets(p, [r])).output("blob"));
   }
 
   const meanV = judgeMean(stats?.mean ?? null, r.requiredMean);

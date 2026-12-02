@@ -45,7 +45,7 @@ export default function ProjectPage() {
     )
       return;
     const { buildReport } = await import("../lib/pdf");
-    download(`funktionsafproevning-${slug(p.name)}.pdf`, buildReport(p).output("blob"));
+    download(`funktionsafproevning-${slug(p.name)}.pdf`, (await buildReport(p)).output("blob"));
   }
 
   async function makeSheets() {
@@ -55,7 +55,7 @@ export default function ProjectPage() {
       return;
     }
     const { buildBlankSheets } = await import("../lib/pdf");
-    download(`maaleark-${slug(p.name)}.pdf`, buildBlankSheets(p, rooms).output("blob"));
+    download(`maaleark-${slug(p.name)}.pdf`, (await buildBlankSheets(p, rooms)).output("blob"));
   }
 
   return (

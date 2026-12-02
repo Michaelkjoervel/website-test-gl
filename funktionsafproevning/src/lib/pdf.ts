@@ -51,11 +51,36 @@ function setColor(doc: jsPDF, c: RGB) {
   doc.setTextColor(c[0], c[1], c[2]);
 }
 
+let logoData: string | null = null;
+
+/** Henter logoet (public/logo.jpg) én gang. Fejler det, bruges navnet som tekst. */
+async function loadLogo(): Promise<void> {
+  if (logoData) return;
+  try {
+    const res = await fetch("./logo.jpg");
+    if (!res.ok) return;
+    const blob = await res.blob();
+    logoData = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  } catch {
+    logoData = null;
+  }
+}
+
 function brandHeader(doc: jsPDF, project: Project) {
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  setColor(doc, BRAND_DARK);
-  doc.text("green light", M, 11);
+  if (logoData) {
+    // Logoet er 958 × 200 px.
+    doc.addImage(logoData, "JPEG", M, 5.5, 30, (30 * 200) / 958);
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    setColor(doc, BRAND_DARK);
+    doc.text("green light", M, 11);
+  }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   setColor(doc, MUTE);
@@ -477,7 +502,8 @@ function coverPage(doc: jsPDF, project: Project) {
 
 // ---------------------------------------------------------------------------
 
-export function buildReport(project: Project): jsPDF {
+export async function buildReport(project: Project): Promise<jsPDF> {
+  await loadLogo();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   coverPage(doc, project);
   for (const room of project.rooms) {
@@ -488,7 +514,8 @@ export function buildReport(project: Project): jsPDF {
   return doc;
 }
 
-export function buildBlankSheets(project: Project, rooms: Room[] = project.rooms): jsPDF {
+export async function buildBlankSheets(project: Project, rooms: Room[] = project.rooms): Promise<jsPDF> {
+  await loadLogo();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   rooms.forEach((room, i) => {
     if (i > 0) doc.addPage();
