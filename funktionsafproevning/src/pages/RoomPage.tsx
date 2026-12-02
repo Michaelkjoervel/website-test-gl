@@ -162,7 +162,7 @@ export default function RoomPage() {
       </section>
 
       <TestsSection project={p} room={r} settings={settings} setRoom={setRoom} />
-      <LuxSection room={r} setRoom={setRoom} />
+      <LuxSection project={p} room={r} setRoom={setRoom} />
       <FixturesSection project={p} room={r} setRoom={setRoom} />
 
       <div className="flex flex-wrap justify-between gap-2">

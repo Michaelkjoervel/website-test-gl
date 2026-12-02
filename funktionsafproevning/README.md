@@ -4,7 +4,7 @@ En selvstændig webapp til funktionsafprøvning af belysningsanlæg: kontroller,
 
 Appen ligger i sin egen mappe med sin egen `package.json` og sit eget build. Den deler ikke kode, data eller afhængigheder med de andre værktøjer i repoet.
 
-## Hvad den kan (version 0.2)
+## Hvad den kan (version 0.3)
 
 **Opbygget efter green lights FA-skema**, med kontrol A–F for hvert rum:
 
@@ -32,6 +32,14 @@ Appen ligger i sin egen mappe med sin egen `package.json` og sit eget build. Den
   2. Samlet vurdering, stikprøver, fejl og udbedringer, sensorer, luxmålinger, kriterier, metode og underskrift.
   3. Ny belysning (liggende).
   4. Én side pr. rum med fuldt luxmålenet.
+- **Plantegninger (PDF):**
+  - Upload kundens tegning. Ved PDF'er med flere sider vælger man siden.
+  - Målestok: Træk en streg over et kendt mål og tast længden ind, eller tast målestokken (1:N).
+  - Tegn rum som firkant eller fri form (L-formede og skæve rum). "Lige vinkler" hjælper med at ramme væggene.
+  - Målepunkterne lægges automatisk ind efter DS/EN 12464-1. Nettet drejes efter rummets længste væg, og punkter uden for rummet eller i randzonen udelades.
+  - Sæt sensorer og armaturer på tegningen. Armaturer tælles automatisk med i rummet, og rummet får sensortypen.
+  - I rapporten kommer en side med hele tegningen og udsnit af tegningen på siderne med luxmålinger.
+  - Tegningerne gemmes på enheden (IndexedDB) og kommer med i backupfilen.
 - **Tomt FA-skema og tomme luxmåleark** (PDF) til at tage med ud.
 - **Virker uden net,** og der er backup til en fil (projekter og indstillinger).
 
@@ -58,8 +66,12 @@ src/
 ├── lib/tests.ts     – kontrollerne A–F: relevans, stikprøver, status og fremdrift
 ├── lib/defaults.ts  – standardindstillinger (kriterier, luxkrav, tekster)
 ├── lib/storage.ts   – lagring på enheden og backup
+├── lib/geometry.ts  – rum som polygoner: målepunkter, drejning og randzone (testes af selftest)
+├── lib/plan.ts      – målestok, markeringer og kobling mellem rum og tegning
+├── lib/planStore.ts – tegningsfiler i IndexedDB
+├── lib/pdfRender.ts – visning af PDF-tegninger med PDF.js
 ├── lib/pdf.ts       – rapport, tomt FA-skema og tomme luxmåleark
-├── pages/           – projektoversigt, projekt, rum og indstillinger
+├── pages/           – projektoversigt, projekt, rum, plantegning og indstillinger
 └── components/      – layout, felter, plantegning og rummets sektioner
 ```
 
@@ -69,4 +81,6 @@ src/
 2. **Luxkrav pr. rumtype** er hentet fra green lights egne skemaer, ikke fra standarden. U0-krav er ikke udfyldt.
 3. **Afrunding af antal punkter** i fuldt målenet: Skal det være nærmeste hele tal eller altid op? Det skal afklares fagligt.
 4. **"Oph" står to gange** i det oprindelige FA-skema. Appen har kun én kolonne for ophæng.
-5. **Login, flere brugere på samme projekt og fotos** kommer i en senere version.
+5. **DWG-tegninger** understøttes ikke direkte. Det eneste gratis bibliotek har licensen GPL-3.0. Eksportér til PDF fra AutoCAD.
+6. **L-formede rum:** Standardens formel er lavet til rektangulære områder. Store L-rum bør deles i to rum.
+7. **Login, flere brugere på samme projekt og fotos** kommer i en senere version.

@@ -1,5 +1,8 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
-import type { FixtureType, Project, SensorType } from "../types";
+import { useRef, useState } from "react";
+import type { FixtureType, Plan, Project, SensorType } from "../types";
+import { deletePlanFile, putPlanFile } from "../lib/planStore";
+import { removePlan, roomsOnPlan } from "../lib/plan";
 import { deleteProject, download, saveProject, useProject, useSettings } from "../lib/storage";
 import { newId, newRoom, summarize, totalFixtures } from "../lib/room";
 import { fmt, slug } from "../lib/format";
@@ -13,6 +16,8 @@ export default function ProjectPage() {
   const project = useProject(projectId);
   const settings = useSettings();
   const navigate = useNavigate();
+  const planInput = useRef<HTMLInputElement>(null);
+  const [loadingPlan, setLoadingPlan] = useState(false);
 
   if (!project) {
     return (
@@ -62,6 +67,47 @@ export default function ProjectPage() {
     const used = p.rooms.filter((r) => r.fixtureCounts[id]).length;
     if (used && !confirm(`Armaturtypen er talt med i ${used} rum. Vil du fjerne den alligevel?`)) return;
     set({ fixtureTypes: p.fixtureTypes.filter((f) => f.id !== id) });
+  }
+
+  async function addPlan(file: File) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+      alert("Vælg en PDF-fil. DWG-tegninger kan eksporteres til PDF fra AutoCAD.");
+      return;
+    }
+    setLoadingPlan(true);
+    try {
+      const { readPdfInfo } = await import("../lib/pdfRender");
+      const info = await readPdfInfo(file);
+      const id = newId();
+      await putPlanFile(id, file);
+      const plan: Plan = {
+        id,
+        name: file.name.replace(/\.pdf$/i, ""),
+        fileName: file.name,
+        pageIndex: 0,
+        pageCount: info.pageCount,
+        width: info.pages[0].width,
+        height: info.pages[0].height,
+        scale: null,
+        markers: [],
+      };
+      saveProject({ ...p, plans: [...p.plans, plan] });
+      navigate(`/projekt/${p.id}/tegning/${id}`);
+    } catch {
+      alert("PDF-filen kunne ikke læses.");
+    } finally {
+      setLoadingPlan(false);
+    }
+  }
+
+  function deletePlan(plan: Plan) {
+    const n = roomsOnPlan(p, plan.id).length;
+    const msg = n
+      ? `Slet tegningen "${plan.name}"? ${n} rum mister deres placering, men beholder målingerne.`
+      : `Slet tegningen "${plan.name}"?`;
+    if (!confirm(msg)) return;
+    saveProject(removePlan(p, plan.id));
+    deletePlanFile(plan.id).catch(() => {});
   }
 
   async function makeReport() {
@@ -190,6 +236,50 @@ export default function ProjectPage() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      <section className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="section-title">Plantegninger</p>
+            <p className="hint mt-0.5">Upload kundens tegning som PDF. Tegn rummene op, så lægges målepunkterne ind automatisk.</p>
+          </div>
+          <button className="btn-primary" disabled={loadingPlan} onClick={() => planInput.current?.click()}>
+            {loadingPlan ? "Indlæser …" : "+ Tilføj plantegning (PDF)"}
+          </button>
+          <input
+            ref={planInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) addPlan(f);
+              e.target.value = "";
+            }}
+          />
+        </div>
+        {p.plans.length > 0 && (
+          <ul className="mt-4 divide-y divide-surface-line">
+            {p.plans.map((plan) => (
+              <li key={plan.id} className="flex flex-wrap items-center gap-3 py-3">
+                <Link to={`/projekt/${p.id}/tegning/${plan.id}`} className="min-w-[12rem] flex-1 hover:underline">
+                  <span className="block font-medium text-ink">{plan.name || "Plantegning"}</span>
+                  <span className="block text-xs text-ink-mute">
+                    {roomsOnPlan(p, plan.id).length} rum · {plan.markers.length} markeringer ·{" "}
+                    {plan.scale ? "målestok sat" : <span className="text-warn-700">målestok mangler</span>}
+                  </span>
+                </Link>
+                <Link to={`/projekt/${p.id}/tegning/${plan.id}`} className="btn-outline">
+                  Åbn
+                </Link>
+                <button className="btn-ghost text-danger-700" onClick={() => deletePlan(plan)}>
+                  Slet
+                </button>
+              </li>
+            ))}
           </ul>
         )}
       </section>

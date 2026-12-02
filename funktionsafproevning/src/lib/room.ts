@@ -1,4 +1,5 @@
 import type { InstallInfo, MeasurementConditions, Project, Room } from "../types";
+import { polygonLayout, type PolygonLayout } from "./geometry";
 import {
   computeGrid,
   computeStats,
@@ -15,9 +16,18 @@ export interface RoomSummary {
   grid: Grid | null;
   stats: Stats | null;
   verdict: Verdict;
+  /** Kun for rum tegnet på en plantegning. */
+  layout: PolygonLayout | null;
+}
+
+/** Målenet for et rum tegnet på en plantegning. */
+export function layoutOf(room: Room): PolygonLayout | null {
+  if (!room.plan || room.plan.polygonM.length < 3) return null;
+  return polygonLayout(room.plan.polygonM, room.border, room.rounding);
 }
 
 export function gridOf(room: Room): Grid | null {
+  if (room.plan) return layoutOf(room)?.grid ?? null;
   if (room.roomWidth == null || room.roomDepth == null) return null;
   return computeGrid({
     roomWidth: room.roomWidth,
@@ -36,13 +46,15 @@ export function summarize(room: Room): RoomSummary {
     const stats = computeStats([filled], 1, filled.length);
     // Ved få punkter giver U0 ikke mening – den vises ikke.
     const s: Stats = { ...stats, total: pts.length, u0: null };
-    const verdict = filled.length === 0 ? "none" : judgeMean(s.mean, room.requiredMean);
-    return { method: "points", grid, stats: s, verdict };
+    const verdict: Verdict =
+      filled.length === 0 ? "none" : room.requiredMean == null ? "noreq" : judgeMean(s.mean, room.requiredMean);
+    return { method: "points", grid, stats: s, verdict, layout: null };
   }
-  if (!grid) return { method: "grid", grid: null, stats: null, verdict: "none" };
+  const layout = layoutOf(room);
+  if (!grid) return { method: "grid", grid: null, stats: null, verdict: "none", layout };
   const values = resizeValues(room.values, grid.rows, grid.cols);
-  const stats = computeStats(values, grid.rows, grid.cols);
-  return { method: "grid", grid, stats, verdict: judgeRoom(stats, room.requiredMean, room.requiredU0) };
+  const stats = computeStats(values, grid.rows, grid.cols, layout?.mask);
+  return { method: "grid", grid, stats, verdict: judgeRoom(stats, room.requiredMean, room.requiredU0), layout };
 }
 
 export function newId(): string {
@@ -99,6 +111,7 @@ export function normalizeRoom(r: Partial<Room>): Room {
     remark: r.remark ?? "",
     fixtureCounts: r.fixtureCounts ?? {},
     install: { ...emptyInstall(), ...(r.install ?? {}) },
+    plan: r.plan ?? null,
   };
 }
 
@@ -119,6 +132,7 @@ export function normalizeProject(p: Partial<Project>): Project {
     updatedAt: p.updatedAt ?? now,
     sensorTypes: p.sensorTypes ?? [],
     fixtureTypes: p.fixtureTypes ?? [],
+    plans: p.plans ?? [],
     rooms: (p.rooms ?? []).map((r) => normalizeRoom(r)),
   };
 }

@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import type { Project, Settings } from "../types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { normalizeProject } from "./room";
+import { blobToDataUrl, dataUrlToBlob, deletePlanFile, getPlanFile, putPlanFile } from "./planStore";
 
 const PROJECTS_KEY = "gl-fa:v1:projects";
 const SETTINGS_KEY = "gl-fa:v1:settings";
@@ -112,37 +113,48 @@ export function saveProject(project: Project) {
 }
 
 export function deleteProject(id: string) {
-  projects.write(projects.read().filter((p) => p.id !== id));
+  const p = projects.read().find((x) => x.id === id);
+  projects.write(projects.read().filter((x) => x.id !== id));
+  for (const plan of p?.plans ?? []) deletePlanFile(plan.id).catch(() => {});
 }
 
-export function exportBackup(): string {
-  return JSON.stringify(
-    {
-      format: BACKUP_FORMAT,
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      settings: settings.read(),
-      projects: projects.read(),
-    },
-    null,
-    2,
-  );
+/** Backup som én JSON-fil – med projekter, indstillinger og plantegningsfiler. */
+export async function exportBackup(): Promise<string> {
+  const all = projects.read();
+  const planFiles: Record<string, string> = {};
+  for (const p of all) {
+    for (const plan of p.plans) {
+      const f = await getPlanFile(plan.id);
+      if (f) planFiles[plan.id] = await blobToDataUrl(f);
+    }
+  }
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    settings: settings.read(),
+    projects: all,
+    planFiles,
+  });
 }
 
 /**
  * Importerer en backupfil. Projekter med samme id overskrives.
  * Indstillinger i filen overtages kun, hvis brugeren siger ja.
  */
-export function importBackup(text: string, includeSettings: (has: boolean) => boolean): number {
+export async function importBackup(text: string, includeSettings: () => boolean): Promise<number> {
   const data = JSON.parse(text);
   if (data?.format !== BACKUP_FORMAT || !Array.isArray(data.projects)) {
     throw new Error("Filen er ikke en backup fra Funktionsafprøvning.");
+  }
+  for (const [id, url] of Object.entries((data.planFiles ?? {}) as Record<string, string>)) {
+    await putPlanFile(id, await dataUrlToBlob(url));
   }
   const incoming = (data.projects as Partial<Project>[]).map(normalizeProject);
   const byId = new Map(projects.read().map((p) => [p.id, p]));
   for (const p of incoming) byId.set(p.id, p);
   projects.write([...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-  if (data.settings && includeSettings(true)) settings.write(normalizeSettings(data.settings));
+  if (data.settings && includeSettings()) settings.write(normalizeSettings(data.settings));
   return incoming.length;
 }
 

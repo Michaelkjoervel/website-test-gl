@@ -112,15 +112,23 @@ export interface Stats {
   u0: number | null;
 }
 
-export function computeStats(values: (number | null)[][], rows: number, cols: number): Stats {
+/** mask: punkter, der ligger uden for rummet (false), tælles ikke med. */
+export function computeStats(
+  values: (number | null)[][],
+  rows: number,
+  cols: number,
+  mask?: boolean[][],
+): Stats {
   const nums: number[] = [];
+  let total = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
+      if (mask && !mask[r]?.[c]) continue;
+      total++;
       const v = values[r]?.[c];
       if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
     }
   }
-  const total = rows * cols;
   if (nums.length === 0) {
     return { count: 0, total, mean: null, min: null, max: null, u0: null };
   }
@@ -138,9 +146,10 @@ export function computeStats(values: (number | null)[][], rows: number, cols: nu
  *                 måleusikkerhed, som BR18-vejledningen accepterer.
  *   fail        – kravet er ikke opfyldt.
  *   incomplete  – ikke alle punkter er målt.
- *   none        – intet krav angivet / intet målt.
+ *   none        – intet målt.
+ *   noreq       – der er målt, men der er ikke angivet noget krav.
  */
-export type Verdict = "pass" | "tolerance" | "fail" | "incomplete" | "none";
+export type Verdict = "pass" | "tolerance" | "fail" | "incomplete" | "none" | "noreq";
 
 export const MEASUREMENT_TOLERANCE = 0.1;
 
@@ -167,7 +176,7 @@ export function judgeRoom(
   if (stats.count < stats.total) return "incomplete";
   const m = judgeMean(stats.mean, requiredMean);
   const u = judgeU0(stats.u0, requiredU0);
-  if (m === "none" && u === "none") return "none";
+  if (m === "none" && u === "none") return "noreq";
   if (m === "fail" || u === "fail") return "fail";
   if (m === "tolerance") return "tolerance";
   return "pass";

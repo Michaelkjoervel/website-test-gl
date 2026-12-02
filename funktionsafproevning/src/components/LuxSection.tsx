@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { MeasurementConditions, Room } from "../types";
+import type { MeasurementConditions, Project, Room } from "../types";
+import { Link } from "react-router-dom";
+import PlanRoomView from "./PlanRoomView";
 import { judgeMean, judgeU0, pointLabel, resizeValues, rowLabel, type Rounding } from "../lib/grid";
 import { fmt, parseNum, toInput } from "../lib/format";
 import { summarize } from "../lib/room";
@@ -10,10 +12,12 @@ import VerdictChip from "./VerdictChip";
 
 const MAX_POINTS = 12;
 
-export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: (patch: Partial<Room>) => void }) {
+export default function LuxSection({ project, room: r, setRoom }: { project: Project; room: Room; setRoom: (patch: Partial<Room>) => void }) {
   const cellRefs = useRef(new Map<string, HTMLInputElement>());
   const setCond = (patch: Partial<MeasurementConditions>) => setRoom({ conditions: { ...r.conditions, ...patch } });
-  const { grid, stats, verdict, method } = summarize(r);
+  const { grid, stats, verdict, method, layout } = summarize(r);
+  const plan = r.plan ? project.plans.find((x) => x.id === r.plan!.planId) : undefined;
+  const onPlan = !!(r.plan && plan);
 
   const values = grid ? resizeValues(r.values, grid.rows, grid.cols) : [];
   const hasData = r.values.some((row) => row.some((v) => v != null));
@@ -40,8 +44,9 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
       c = 0;
       rr++;
     }
-    if (rr < grid.rows) focusCell(`${rr}-${c}`);
-    else (document.activeElement as HTMLElement | null)?.blur();
+    if (rr >= grid.rows) return (document.activeElement as HTMLElement | null)?.blur();
+    if (layout && !layout.mask[rr][c]) return focusNextGrid(rr, c);
+    focusCell(`${rr}-${c}`);
   }
 
   const setPoint = (i: number, v: number | null) => setRoom({ luxPoints: r.luxPoints.map((x, j) => (j === i ? v : x)) });
@@ -99,13 +104,30 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
         </div>
       ) : (
         <div className="mt-4 space-y-5">
+          {onPlan ? (
+            <p className="rounded-xl bg-brand-50 p-3 text-sm text-ink-soft">
+              Rummet er tegnet på plantegningen <span className="font-semibold">{plan!.name}</span>. Målenettet beregnes ud fra
+              tegningen.{" "}
+              <Link to={`/projekt/${project.id}/tegning/${plan!.id}`} className="font-semibold underline">
+                Vis på tegningen
+              </Link>
+            </p>
+          ) : (
+            project.plans.length > 0 && (
+              <p className="hint">Tip: Tegn rummet op på en plantegning, så lægges målepunkterne automatisk ind.</p>
+            )
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="Rummets bredde (X)" hint="Venstre → højre væg">
-              <NumberInput value={r.roomWidth} onChange={(roomWidth) => setRoom({ roomWidth })} suffix="m" />
-            </Field>
-            <Field label="Rummets dybde (Y)" hint="Øverste → nederste væg">
-              <NumberInput value={r.roomDepth} onChange={(roomDepth) => setRoom({ roomDepth })} suffix="m" />
-            </Field>
+            {!onPlan && (
+              <>
+                <Field label="Rummets bredde (X)" hint="Venstre → højre væg">
+                  <NumberInput value={r.roomWidth} onChange={(roomWidth) => setRoom({ roomWidth })} suffix="m" />
+                </Field>
+                <Field label="Rummets dybde (Y)" hint="Øverste → nederste væg">
+                  <NumberInput value={r.roomDepth} onChange={(roomDepth) => setRoom({ roomDepth })} suffix="m" />
+                </Field>
+              </>
+            )}
             <Field label="Randzone" hint="Standard 0,5 m">
               <NumberInput value={r.border} onChange={(border) => setRoom({ border: border ?? 0 })} suffix="m" />
             </Field>
@@ -120,6 +142,14 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
           {grid ? (
             <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
               <dl className="grid grid-cols-2 content-start gap-x-4 gap-y-2 text-sm">
+                {layout && (
+                  <>
+                    <dt className="text-ink-mute">Rummål (omskrevet)</dt>
+                    <dd className="font-medium">
+                      {fmt(layout.width, 2)} × {fmt(layout.depth, 2)} m{layout.isRect ? "" : " · fri form"}
+                    </dd>
+                  </>
+                )}
                 <dt className="text-ink-mute">Aktivitetsområde</dt>
                 <dd className="font-medium">
                   {fmt(grid.areaWidth, 2)} × {fmt(grid.areaDepth, 2)} m
@@ -129,15 +159,26 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
                 <dt className="text-ink-mute">Målenet</dt>
                 <dd className="font-medium">
                   {grid.cols} kolonner × {grid.rows} rækker = {grid.cols * grid.rows} punkter
+                  {layout && layout.active < grid.cols * grid.rows ? ` (${layout.active} i rummet)` : ""}
                 </dd>
                 <dt className="text-ink-mute">Punktafstand</dt>
                 <dd className="font-medium">
                   X: {fmt(grid.spacingX * 100, 1)} cm · Y: {fmt(grid.spacingY * 100, 1)} cm
                 </dd>
-                <dt className="text-ink-mute">Første punkt A1</dt>
-                <dd className="font-medium">
-                  {fmt(grid.firstX * 100, 1)} cm fra venstre væg, {fmt(grid.firstY * 100, 1)} cm fra øverste væg
-                </dd>
+                {!layout && (
+                  <>
+                    <dt className="text-ink-mute">Første punkt A1</dt>
+                    <dd className="font-medium">
+                      {fmt(grid.firstX * 100, 1)} cm fra venstre væg, {fmt(grid.firstY * 100, 1)} cm fra øverste væg
+                    </dd>
+                  </>
+                )}
+                {layout && !layout.isRect && (
+                  <dd className="col-span-2 rounded-xl bg-surface-soft p-3 text-xs text-ink-soft">
+                    Fri form: Nettet er beregnet ud fra den omskrevne firkant, og punkter uden for rummet eller i randzonen er udeladt.
+                    Store L-formede rum bør deles i to rum.
+                  </dd>
+                )}
                 {(grid.spacingX > grid.p + 1e-9 || grid.spacingY > grid.p + 1e-9) && (
                   <dd className="col-span-2 rounded-xl bg-warn-50 p-3 text-xs text-warn-700">
                     Punktafstanden er lidt større end p, fordi antallet af punkter er rundet til nærmeste hele tal. Vælg "Altid op", hvis
@@ -146,6 +187,9 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
                 )}
               </dl>
               <div className="rounded-xl border border-surface-line bg-surface-soft p-3">
+                {onPlan ? (
+                  <PlanRoomView plan={plan!} room={r} values={values} onPointClick={(row, col) => focusCell(`${row}-${col}`)} />
+                ) : (
                 <RoomPlan
                   width={r.roomWidth!}
                   depth={r.roomDepth!}
@@ -154,11 +198,14 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
                   values={values}
                   onPointClick={(row, col) => focusCell(`${row}-${col}`)}
                 />
+                )}
               </div>
             </div>
           ) : (
             <p className="rounded-xl bg-surface-soft p-3 text-sm text-ink-soft">
-              Udfyld rummets bredde og dybde, så beregnes målenettet automatisk. Rummet skal være større end randzonen.
+              {onPlan
+                ? "Rummet er for lille til et målenet med den valgte randzone, eller tegningen mangler målestok."
+                : "Udfyld rummets bredde og dybde, så beregnes målenettet automatisk. Rummet skal være større end randzonen."}
             </p>
           )}
 
@@ -167,7 +214,7 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="hint">Tryk Enter for at gå videre til næste punkt. Mål i midten af hver celle.</p>
                 <span className="text-sm text-ink-soft">
-                  {stats?.count ?? 0} af {grid.cols * grid.rows} punkter målt
+                  {stats?.count ?? 0} af {stats?.total ?? grid.cols * grid.rows} punkter målt
                 </span>
               </div>
               {sizeChanged && (
@@ -193,6 +240,11 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
                         <th className="pr-1 text-xs font-semibold text-ink-mute">{rowLabel(ri)}</th>
                         {row.map((v, ci) => (
                           <td key={ci}>
+                            {layout && !layout.mask[ri][ci] ? (
+                              <div className="min-w-[3.6rem] py-2 text-center text-xs text-surface-line" title="Uden for rummet">
+                                –
+                              </div>
+                            ) : (
                             <LuxCell
                               label={pointLabel(ri, ci)}
                               value={v}
@@ -202,6 +254,7 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
                               onChange={(nv) => setValue(ri, ci, nv)}
                               onEnter={() => focusNextGrid(ri, ci)}
                             />
+                            )}
                           </td>
                         ))}
                       </tr>
@@ -274,7 +327,7 @@ export default function LuxSection({ room: r, setRoom }: { room: Room; setRoom: 
         )}
       </div>
       <p className={`mt-3 rounded-xl p-3 text-sm font-medium ${VERDICT_CLASS[verdict]}`}>
-        {verdict === "none" && r.requiredMean == null ? "Angiv et luxkrav under Rum for at få en vurdering." : VERDICT_TEXT[verdict]}
+        {verdict === "noreq" ? "Der er målt, men der er ikke angivet noget luxkrav. Angiv kravet under Rum for at få en vurdering." : VERDICT_TEXT[verdict]}
       </p>
       <Field label="Bemærkning til luxmålingen" className="mt-4">
         <textarea className="textarea min-h-[60px]" value={r.remark} onChange={(e) => setRoom({ remark: e.target.value })} />

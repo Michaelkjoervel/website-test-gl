@@ -1,7 +1,7 @@
 {
   "name": "greenlight-funktionsafproevning",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "green light · Funktionsafprøvning af belysningsanlæg (luxmåling og rapport)",
   "scripts": {
@@ -14,6 +14,7 @@
   "dependencies": {
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",
+    "pdfjs-dist": "^4.10.38",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0"
