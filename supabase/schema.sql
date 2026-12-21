@@ -94,3 +94,32 @@ create policy "team delete pricing" on public.estimator_pricing for delete to au
 drop trigger if exists estimator_pricing_touch on public.estimator_pricing;
 create trigger estimator_pricing_touch before update on public.estimator_pricing
   for each row execute function public.viz_touch_updated_at();
+
+-- =============================================================================
+-- datasheets — datablads-generatoren (fælles produktbibliotek)
+-- -----------------------------------------------------------------------------
+-- Ét datablad pr. række. "data" rummer hele databladet inkl. billeder
+-- (nedskalerede dataURL'er), så det altid kan åbnes og genskabes 1:1.
+-- =============================================================================
+
+create table if not exists public.datasheets (
+  id          text primary key,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now(),
+  updated_by  uuid default auth.uid()
+);
+
+alter table public.datasheets enable row level security;
+
+drop policy if exists "team select datasheets" on public.datasheets;
+drop policy if exists "team insert datasheets" on public.datasheets;
+drop policy if exists "team update datasheets" on public.datasheets;
+drop policy if exists "team delete datasheets" on public.datasheets;
+create policy "team select datasheets" on public.datasheets for select to authenticated using (true);
+create policy "team insert datasheets" on public.datasheets for insert to authenticated with check (true);
+create policy "team update datasheets" on public.datasheets for update to authenticated using (true) with check (true);
+create policy "team delete datasheets" on public.datasheets for delete to authenticated using (true);
+
+drop trigger if exists datasheets_touch on public.datasheets;
+create trigger datasheets_touch before update on public.datasheets
+  for each row execute function public.viz_touch_updated_at();

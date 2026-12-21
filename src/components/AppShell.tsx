@@ -23,6 +23,10 @@ const navSections: { heading?: string; items: NavItem[] }[] = [
     ],
   },
   {
+    heading: "Marketing",
+    items: [{ to: "/datablade", label: "Datablade", icon: DocIcon }],
+  },
+  {
     heading: "Administration",
     items: [{ to: "/prisdata", label: "Prisdata", icon: TagIcon }],
   },
@@ -31,6 +35,7 @@ const navSections: { heading?: string; items: NavItem[] }[] = [
 // Sidetitel: længste matchende nav-sti, med særlige detalje-ruter.
 function resolveTitle(pathname: string): string {
   if (pathname.startsWith("/visualisering/")) return "Visualisering";
+  if (pathname.startsWith("/datablad/")) return "Datablad";
   if (pathname.startsWith("/estimat/") && pathname.endsWith("/rediger")) {
     return "Rediger estimat";
   }
@@ -300,6 +305,15 @@ function TagIcon() {
         strokeLinejoin="round"
       />
       <circle cx="7.5" cy="7.5" r="1.3" fill="currentColor" />
+    </svg>
+  );
+}
+
+function DocIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+      <path d="M6 3h8l5 5v13H6z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M14 3v5h5M9.5 13h6M9.5 17h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }

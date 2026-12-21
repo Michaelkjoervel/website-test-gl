@@ -551,6 +551,54 @@ version en **regelbaseret** similarity-matcher:
 
 ---
 
+## Datablads-generator
+
+Under **Marketing → Datablade** ligger en generator, der laver green lights
+2-siders datablade (A4, PDF) i et fast layout. Den erstatter PowerPoint-
+skabelonen: man udfylder indhold, og layoutet klarer sig selv.
+
+**Sådan bruges den**
+
+1. **Nyt datablad** → træk leverandørens PDF ind. AI laver et dansk udkast til
+   produktnavn, salgspunkter, nøgletal, ikoner, tekniske data, varianter og
+   tilbehør (samme `/api/extract`-endpoint som Universet, med `mode: "datasheet"`).
+2. **Billeder**: upload, træk-og-slip, indsæt med Ctrl+V – eller **Klip fra PDF**
+   for at trække lysfordelingskurve, tegninger og produktfotos direkte ud af
+   leverandørens PDF. Hvid baggrund på produktbilleder fjernes automatisk.
+3. Ret teksterne til. Forhåndsvisningen til højre er den rigtige PDF.
+4. **Tjek før du henter** viser layoutadvarsler (fx for lang tekst, manglende
+   billeder) og et sprogtjek efter dansk retskrivning med **Ret alle**.
+5. **Gem** (fælles bibliotek i Supabase) og **Hent PDF**. Lignende produkter
+   laves hurtigst med **Kopiér** i biblioteket.
+
+**Opsætning (én gang)**
+
+- Kør `supabase/schema.sql` igen i Supabase → SQL Editor (opretter tabellen
+  `datasheets`; scriptet er idempotent).
+- Deploy den nyeste version af `api/` på Vercel, så `/api/extract` kender
+  `mode: "datasheet"`. Valgfri env: `DATASHEET_MODEL` (ellers `EXTRACT_MODEL`
+  eller `gpt-5-mini`).
+
+**Kode**
+
+```
+src/lib/datasheet/
+├── types.ts       – datamodel + standardværdier
+├── render.ts      – selve PDF-layoutet (jsPDF, Open Sans indlejret)
+├── icons.ts       – LED/IP/IK/CE/klasse/DALI m.fl. tegnet som vektor
+├── images.ts      – nedskalering + fjernelse af hvid baggrund
+├── pdfjs.ts       – pdf.js til forhåndsvisning og udklip
+├── extract.ts     – AI-udkast fra leverandørens PDF
+├── proofread.ts   – sprog- og typografiregler (dansk)
+├── store.ts       – Supabase-tabellen datasheets (lokal fallback)
+└── brand.ts       – kontaktinfo, farver og tekster i sidefoden
+src/pages/Datasheets.tsx, src/pages/DatasheetEditor.tsx
+src/components/datasheet/  – billedfelt, PDF-udklip, forhåndsvisning
+public/fonts/              – Open Sans (SIL OFL, se OFL.txt)
+```
+
+Kontaktoplysninger i sidefoden rettes i `src/lib/datasheet/brand.ts`.
+
 ## Selvstændigt værktøj: Dokumenttjek
 
 Repoet indeholder også **Dokumenttjek** ([`dokumenttjek/`](dokumenttjek/)) –
