@@ -28,9 +28,12 @@ export type LuxLevel = 150 | 200 | 300 | 500 | 750 | number;
 
 // Fokusområder i v1 er Kontor og Industri – resten bevares for
 // bagudkompatibilitet med historiske data og kan aktiveres senere.
+// "Kontor + Industri" vælges, når et projekt rummer begge dele: så vises
+// alle armaturer, og installationsfaktoren følger det enkelte armaturs område.
 export type AreaType =
   | "Kontor"
   | "Industri"
+  | "Kontor + Industri"
   | "Lager"
   | "Produktion"
   | "Butik"

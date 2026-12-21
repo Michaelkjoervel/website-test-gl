@@ -371,7 +371,9 @@ Alle satser (og deres struktur) ligger samlet i
 [`src/lib/pricingConfig.ts`](src/lib/pricingConfig.ts).
 
 ```ts
-// fokusområder i v1 (flere aktiveres ved at udvide listen)
+// fokusområder i v1 (flere aktiveres ved at udvide listen). I UI'et kan
+// man desuden vælge "Kontor + Industri": så vises alle armaturer grupperet
+// pr. område, og installationsfaktoren følger det enkelte armaturs område.
 focusAreas: ["Kontor", "Industri"],
 
 // armaturprodukter pr. område – pris pr. stk. er materialeprisen

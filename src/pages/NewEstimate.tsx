@@ -20,7 +20,10 @@ import {
   type BusinessCaseResult,
 } from "../lib/businessCase";
 import {
+  areaOfProduct,
+  areaOptions,
   pricingConfig,
+  productGroupsForArea,
   productsForArea,
   resolveProduct,
   resolveUnitPrice,
@@ -38,8 +41,8 @@ import type {
 } from "../lib/types";
 import { dkkInt, num, pct } from "../lib/format";
 
-// Fokusområder i v1 – styres fra pricingConfig (flere kan aktiveres senere)
-const AREAS: AreaType[] = pricingConfig.focusAreas;
+// Områdevalg (Kontor, Industri og Kontor + Industri) læses via areaOptions()
+// ved render, så cloud-konfigurationens fokusområder slår igennem.
 
 // Styringssystemer – inkluderet i armaturprisen, vælg ét
 const CONTROL_SYSTEMS: ControlType[] = [
@@ -621,11 +624,11 @@ export function NewEstimate() {
             <Field
               label="Område"
               required
-              tooltip="Fokus i første version er kontor og industri. Flere områder tilføjes senere."
-              hint="Flere områdetyper (lager, butik, sportshal m.fl.) kommer senere."
+              tooltip="Fokus i første version er kontor og industri. Med »Kontor + Industri« vises alle armaturer, og installationsfaktoren følger det enkelte armaturs område."
+              hint="Vælg »Kontor + Industri«, når projektet rummer begge – så kan alle armaturer vælges. Flere områdetyper (lager, butik m.fl.) kommer senere."
             >
               <div className="flex flex-wrap gap-2">
-                {AREAS.map((a) => (
+                {areaOptions().map((a) => (
                   <button
                     type="button"
                     key={a}
@@ -1524,9 +1527,14 @@ function LuminaireLineRow({
   onChange: (patch: Partial<LuminaireLine>) => void;
   onRemove: () => void;
 }) {
-  const products = productsForArea(areaType);
+  // Ved "Kontor + Industri" grupperes listen pr. område, så alle armaturer
+  // kan vælges og det er tydeligt, hvilket område hvert armatur hører til.
+  const groups = productGroupsForArea(areaType);
+  const grouped = groups.length > 1;
+  const products = groups.flatMap((g) => g.products);
   const product =
     products.find((p) => p.id === line.productId) ?? products[0];
+  const productArea = grouped ? areaOfProduct(areaType, product?.id) : undefined;
   const variants = product?.variants ?? [];
   const accessories = product?.accessories ?? [];
   const resolved = resolveUnitPrice(
@@ -1537,6 +1545,11 @@ function LuminaireLineRow({
   );
   const watt = resolveVariantWatt(product, line.variantLabel);
   const count = Math.max(0, line.count || 0);
+  const renderOption = (p: (typeof products)[number]) => (
+    <option key={p.id} value={p.id}>
+      {p.name}
+    </option>
+  );
 
   return (
     <div className="rounded-2xl border border-surface-line p-4">
@@ -1555,11 +1568,13 @@ function LuminaireLineRow({
               });
             }}
           >
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {grouped
+              ? groups.map((g) => (
+                  <optgroup key={g.area} label={g.area}>
+                    {g.products.map(renderOption)}
+                  </optgroup>
+                ))
+              : products.map(renderOption)}
           </select>
         </div>
         <div>
@@ -1630,6 +1645,7 @@ function LuminaireLineRow({
         <span className="text-[11px] text-ink-mute">
           {dkkInt(resolved.price)}/stk.
           {watt !== undefined && ` · ${watt} W`}
+          {productArea && ` · ${productArea}`}
           {count > 0 && (
             <>
               {" "}

@@ -13,6 +13,7 @@
 // =============================================================================
 
 import {
+  areaFactorFor,
   pricingConfig,
   resolveProduct,
   resolveUnitPrice,
@@ -89,18 +90,25 @@ export function calculatePricing(input: TechnicalInput): PricingResult {
   const kelvinKey = String(input.kelvin);
   const kelvinSurcharge = cfg.luminaireByKelvin[kelvinKey] ?? 0;
   const luxFactor = lookupFactor(cfg.luxFactor, luxNum, "factor");
-  const areaMult = cfg.areaFactor[input.areaType] ?? 1;
 
   // Materiale: summen over projektets armaturlinjer. Variantens LISTEPRIS
   // er slutprisen pr. armatur – styring/sensor/TW er inde i prisen.
   const lines = luminaireLinesOf(input);
   const totalCount = lines.reduce((s, l) => s + Math.max(0, l.count || 0), 0);
 
+  // Installation beregnes pr. linje med områdefaktoren for linjens armatur:
+  // ved "Kontor + Industri" får kontor- og industriarmaturer hver sin
+  // montagefaktor; ved ét område er faktoren den samme for alle linjer.
   let materialCost = 0;
+  let installationBase = 0;
   for (const line of lines) {
     const lineCount = Math.max(0, line.count || 0);
     if (lineCount === 0) continue;
     const product = resolveProduct(input.areaType, line.productId);
+    installationBase +=
+      cfg.installationPerLuminaire *
+      lineCount *
+      areaFactorFor(input.areaType, product?.id);
     const resolved = resolveUnitPrice(
       product,
       input.controlTypes ?? [],
@@ -137,12 +145,10 @@ export function calculatePricing(input: TechnicalInput): PricingResult {
   const discountPct = Math.min(100, Math.max(0, input.discountPct ?? 0));
   const discountAmount = (materialCost + controlCost) * (discountPct / 100);
 
-  // Installation – pr. armatur * områdefaktor. Kan slås fra pr. estimat;
-  // så er den 0 og vises ingen steder.
+  // Installation – pr. armatur × områdefaktor (summeret pr. linje ovenfor).
+  // Kan slås fra pr. estimat; så er den 0 og vises ingen steder.
   const installationIncluded = input.includeInstallation !== false;
-  const installationCost = installationIncluded
-    ? cfg.installationPerLuminaire * totalCount * areaMult
-    : 0;
+  const installationCost = installationIncluded ? installationBase : 0;
 
   const totalCost =
     materialCost + controlCost - discountAmount + installationCost;

@@ -430,9 +430,51 @@ export function applyPricingConfig(partial: Partial<PricingConfig>): void {
   pricingSource = "cloud";
 }
 
-// Hjælpere til produktopslag – bruges af beregningsmotor og UI.
+// -----------------------------------------------------------------------------
+// Områder og produktopslag – bruges af beregningsmotor og UI.
+// -----------------------------------------------------------------------------
+
+// Kombineret områdevalg: projektet rummer både kontor og industri.
+export const COMBINED_AREA: AreaType = "Kontor + Industri";
+
+/** De enkeltområder et områdevalg dækker. */
+export function areaParts(area: AreaType): AreaType[] {
+  return area === COMBINED_AREA ? ["Kontor", "Industri"] : [area];
+}
+
+/**
+ * Områdevalg i UI'et: fokusområderne plus kombinationen af dem. Læses ved
+ * render, så en cloud-konfiguration med andre fokusområder slår igennem.
+ */
+export function areaOptions(): AreaType[] {
+  const focus = pricingConfig.focusAreas;
+  return focus.length > 1 ? [...focus, COMBINED_AREA] : [...focus];
+}
+
+export interface ProductGroup {
+  area: AreaType;
+  products: LuminaireProduct[];
+}
+
+/**
+ * Produkter grupperet pr. område. Et enkelt område giver én gruppe;
+ * "Kontor + Industri" giver begge områders produkter (dubletter på id
+ * vises kun én gang).
+ */
+export function productGroupsForArea(area: AreaType): ProductGroup[] {
+  const seen = new Set<string>();
+  return areaParts(area).map((part) => ({
+    area: part,
+    products: (pricingConfig.luminaireProducts[part] ?? []).filter((p) => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    }),
+  }));
+}
+
 export function productsForArea(area: AreaType): LuminaireProduct[] {
-  return pricingConfig.luminaireProducts[area] ?? [];
+  return productGroupsForArea(area).flatMap((g) => g.products);
 }
 
 export function resolveProduct(
@@ -441,6 +483,32 @@ export function resolveProduct(
 ): LuminaireProduct | undefined {
   const products = productsForArea(area);
   return products.find((p) => p.id === productId) ?? products[0];
+}
+
+/** Det enkeltområde et produkt hører til inden for et områdevalg. */
+export function areaOfProduct(
+  area: AreaType,
+  productId?: string,
+): AreaType | undefined {
+  if (!productId) return undefined;
+  return productGroupsForArea(area).find((g) =>
+    g.products.some((p) => p.id === productId),
+  )?.area;
+}
+
+/**
+ * Installationens områdefaktor for ét armatur. Ved "Kontor + Industri"
+ * følger faktoren armaturets eget område, så kontor- og industriarmaturer
+ * i samme projekt får hver sin montagepris. Kendes området ikke, bruges
+ * gennemsnittet af de valgte områder.
+ */
+export function areaFactorFor(area: AreaType, productId?: string): number {
+  const factor = (a: AreaType) => pricingConfig.areaFactor[a] ?? 1;
+  const parts = areaParts(area);
+  if (parts.length === 1) return factor(parts[0]);
+  const own = areaOfProduct(area, productId);
+  if (own) return factor(own);
+  return parts.reduce((sum, a) => sum + factor(a), 0) / parts.length;
 }
 
 /** Nominel watt for valgt produkt/variant – undefined hvis ukendt. */
