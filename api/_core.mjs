@@ -459,7 +459,54 @@ export async function checkKey(apiKey) {
 // ---------------------------------------------------------------------------
 // Sender PDF'en direkte til en billig OpenAI-model med fil-input og et strengt
 // JSON-schema, så svaret altid er maskinlæsbart. Modellen kan overstyres med
-// EXTRACT_MODEL-env (default gpt-5-mini).
+// EXTRACT_MODEL-env (default: se EXTRACT_MODELS).
+
+// OpenAI lukkede gpt-5 og gpt-5-mini 11.12.2026. Standard er nu gpt-5.4-mini.
+// Lukker en model igen (404 / "deprecated" / "model_not_found"), prøves den
+// næste i listen automatisk, så datablad-læsningen ikke går i stå.
+// En model sat i env prøves altid først.
+export const EXTRACT_MODELS = ["gpt-5.4-mini", "gpt-5.5"];
+const MODEL_GONE = /model_not_found|does not exist|deprecated|shut ?down|invalid model|unknown model|not (found|available)|do not have access to (the )?model/i;
+
+/**
+ * POST til Chat Completions med første model, der virker.
+ * Returnerer { res, model } ved succes eller { error: { status, payload } }.
+ */
+async function postChatWithFallback(body, envModels, apiKey) {
+  const models = [...new Set([...envModels.map((m) => (m || "").trim()), ...EXTRACT_MODELS].filter(Boolean))];
+  let last = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    let res;
+    try {
+      res = await fetch(OPENAI_CHAT_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, model }),
+      });
+    } catch (e) {
+      return { error: { status: 502, payload: { error: `Kunne ikke nå OpenAI: ${e.message}` } } };
+    }
+    if (res.ok) return { res, model };
+    let detail = "";
+    try {
+      const err = await res.json();
+      detail = err?.error?.message || err?.error?.code || JSON.stringify(err);
+    } catch {
+      detail = await res.text().catch(() => "");
+    }
+    last = { status: res.status, detail, model };
+    const gone = res.status === 404 || MODEL_GONE.test(String(detail));
+    if (!gone || i === models.length - 1) break;
+    console.warn(`[extract] Modellen ${model} svarer ikke (${res.status}) – prøver ${models[i + 1]}.`);
+  }
+  return {
+    error: {
+      status: last?.status === 401 ? 401 : 502,
+      payload: { error: `OpenAI-fejl (${last?.status}, model ${last?.model}): ${String(last?.detail ?? "").slice(0, 300)}` },
+    },
+  };
+}
 
 const EXTRACT_SCHEMA = {
   type: "object",
@@ -601,9 +648,8 @@ export async function runDatasheetExtract({ pdf, filename, apiKey }) {
     return { status: 413, payload: { error: "PDF'en er for stor (maks 15 MB)." } };
   }
 
-  const model = process.env.DATASHEET_MODEL || process.env.EXTRACT_MODEL || "gpt-5-mini";
+  const ENV_MODELS = [process.env.DATASHEET_MODEL, process.env.EXTRACT_MODEL];
   const body = {
-    model,
     messages: [
       { role: "system", content: DS_SYSTEM },
       {
@@ -620,29 +666,9 @@ export async function runDatasheetExtract({ pdf, filename, apiKey }) {
     },
   };
 
-  let res;
-  try {
-    res = await fetch(OPENAI_CHAT_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch (e) {
-    return { status: 502, payload: { error: `Kunne ikke nå OpenAI: ${e.message}` } };
-  }
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const err = await res.json();
-      detail = err?.error?.message || JSON.stringify(err);
-    } catch {
-      detail = await res.text().catch(() => "");
-    }
-    return {
-      status: res.status === 401 ? 401 : 502,
-      payload: { error: `OpenAI-fejl (${res.status}): ${String(detail).slice(0, 300)}` },
-    };
-  }
+  const sent = await postChatWithFallback(body, ENV_MODELS, apiKey);
+  if (sent.error) return sent.error;
+  const { res, model } = sent;
   let json;
   try {
     json = await res.json();
@@ -682,9 +708,8 @@ export async function runExtract({ pdf, filename, apiKey }) {
     return { status: 413, payload: { error: "PDF'en er for stor (maks 15 MB)." } };
   }
 
-  const model = process.env.EXTRACT_MODEL || "gpt-5-mini";
+  const ENV_MODELS = [process.env.EXTRACT_MODEL];
   const body = {
-    model,
     messages: [
       {
         role: "system",
@@ -708,30 +733,9 @@ export async function runExtract({ pdf, filename, apiKey }) {
     },
   };
 
-  let res;
-  try {
-    res = await fetch(OPENAI_CHAT_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch (e) {
-    return { status: 502, payload: { error: `Kunne ikke nå OpenAI: ${e.message}` } };
-  }
-
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const err = await res.json();
-      detail = err?.error?.message || JSON.stringify(err);
-    } catch {
-      detail = await res.text().catch(() => "");
-    }
-    return {
-      status: res.status === 401 ? 401 : 502,
-      payload: { error: `OpenAI-fejl (${res.status}): ${String(detail).slice(0, 300)}` },
-    };
-  }
+  const sent = await postChatWithFallback(body, ENV_MODELS, apiKey);
+  if (sent.error) return sent.error;
+  const { res, model } = sent;
 
   let json;
   try {
