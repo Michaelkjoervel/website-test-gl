@@ -57,7 +57,7 @@ export default async function handler(req, res) {
   const rl = rateLimit(`extract:${auth.email || "anonymous"}`);
   if (!rl.ok) return res.status(rl.status).json({ error: rl.reason });
 
-  // mode "datasheet" = datablads-generatoren (udkast til green light-datablad).
+  // mode "datasheet" = databladsgeneratoren (udkast til green light-datablad).
   const run = body?.mode === "datasheet" ? runDatasheetExtract : runExtract;
   const { status, payload } = await run({
     pdf: body?.pdf,

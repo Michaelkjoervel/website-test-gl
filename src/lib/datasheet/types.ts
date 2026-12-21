@@ -1,7 +1,7 @@
 // =============================================================================
 // datasheet/types
 // -----------------------------------------------------------------------------
-// Datamodel for datablads-generatoren. Ét Datasheet = ét 2-siders green light-
+// Datamodel for databladsgeneratoren. Ét Datasheet = ét 2-siders green light-
 // datablad. Billeder gemmes som (nedskalerede) dataURL'er sammen med teksten,
 // så et datablad altid kan åbnes og genskabes 1:1.
 // =============================================================================

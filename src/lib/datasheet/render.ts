@@ -638,7 +638,7 @@ export async function renderDatasheet(ds: Datasheet): Promise<RenderResult> {
     title: `${ds.name || "Datablad"} – datablad`,
     author: "green light a/s",
     subject: "Datablad",
-    creator: "green light datablads-generator",
+    creator: "green light databladsgenerator",
   });
 
   const warnings: string[] = [];

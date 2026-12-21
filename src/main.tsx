@@ -14,7 +14,7 @@ import { NewVisualization } from "./pages/NewVisualization";
 import { Visualizations } from "./pages/Visualizations";
 import { VisualizationDetail } from "./pages/VisualizationDetail";
 import { PricingAdmin } from "./pages/PricingAdmin";
-// Datablads-generatoren indlæses først, når den åbnes (pdf.js er tung).
+// Databladsgeneratoren indlæses først, når den åbnes (pdf.js er tung).
 const Datasheets = lazy(() => import("./pages/Datasheets").then((m) => ({ default: m.Datasheets })));
 const DatasheetEditor = lazy(() => import("./pages/DatasheetEditor").then((m) => ({ default: m.DatasheetEditor })));
 const Loading = () => <div className="text-sm text-ink-mute">Indlæser …</div>;

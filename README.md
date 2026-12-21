@@ -551,7 +551,7 @@ version en **regelbaseret** similarity-matcher:
 
 ---
 
-## Datablads-generator
+## Databladsgenerator
 
 Under **Marketing → Datablade** ligger en generator, der laver green lights
 2-siders datablade (A4, PDF) i et fast layout. Den erstatter PowerPoint-

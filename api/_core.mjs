@@ -492,7 +492,7 @@ const EXTRACT_SCHEMA = {
 };
 
 // ---------------------------------------------------------------------------
-// Datablads-generatoren: leverandørens PDF → udkast til green light-datablad.
+// Databladsgeneratoren: leverandørens PDF → udkast til green light-datablad.
 // Samme endpoint (/api/extract) med body.mode = "datasheet".
 // ---------------------------------------------------------------------------
 
