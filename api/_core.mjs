@@ -491,6 +491,177 @@ const EXTRACT_SCHEMA = {
   ],
 };
 
+// ---------------------------------------------------------------------------
+// Databladsgeneratoren: leverandørens PDF → udkast til green light-datablad.
+// Samme endpoint (/api/extract) med body.mode = "datasheet".
+// ---------------------------------------------------------------------------
+
+const DS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    name: { type: ["string", "null"], description: "Produktnavn som det skal stå i overskriften, fx 'Moon 2' eller 'Vivid G3 145'. Uden producentnavn." },
+    family: { type: ["string", "null"], description: "Producent/serie, kun til intern reference" },
+    highlightValue: { type: ["string", "null"], description: "Det stærkeste nøgletal kort, fx '155' eller '100.000'" },
+    highlightUnit: { type: ["string", "null"], description: "Enheden til nøgletallet, fx 'lumen/watt' eller 'timers levetid'" },
+    bullets: {
+      type: "array",
+      description: "5-7 korte salgspunkter på dansk. title er hovedbudskabet (maks ca. 35 tegn), detail er en valgfri uddybning (maks ca. 30 tegn), fx title 'Høj effektivitet', detail 'op til 155 lumen/watt'.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { title: { type: "string" }, detail: { type: ["string", "null"] } },
+        required: ["title", "detail"],
+      },
+    },
+    tiles: {
+      type: "array",
+      description: "Præcis 6 nøgletals-felter på dansk, hver med en kort første linje (label) og anden linje (value), fx {label:'Levetid', value:'100.000 timer'}, {label:'L80/B10', value:'100.000 timer'}, {label:'Op til', value:'2.963 lumen'}, {label:'Op til', value:'118 lm/W'}, {label:'5 års', value:'producentgaranti'}, {label:'Effektfaktor', value:'op til 0,98'}.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { label: { type: "string" }, value: { type: "string" } },
+        required: ["label", "value"],
+      },
+    },
+    ip: { type: ["string", "null"], description: "Kapslingsklasse, fx 'IP44'" },
+    ik: { type: ["string", "null"], description: "Slagfasthed, fx 'IK08'" },
+    protectionClass: { type: ["string", "null"], description: "Beskyttelsesklasse: 'I', 'II' eller 'III'" },
+    dimmable: { type: ["boolean", "null"] },
+    dali: { type: ["boolean", "null"], description: "Kan leveres med DALI" },
+    notCoverable: { type: ["boolean", "null"], description: "Må ikke tildækkes med isolering" },
+    specs: {
+      type: "array",
+      description: "Tekniske data som label/værdi på dansk, i denne rækkefølge hvis de findes: Længde/Diameter, Bredde, Højde, Hulmål, Levetid driver, Lysnedgang, MacAdam, Flimmer, Farvegengivelse, Farvetemperatur, Styring, Materiale, Afskærmning, Farve, Montage, Vægt, Producentgaranti. Flere værdier adskilles med komma. Brug mm, kg, dansk decimalkomma og tusindtalspunktum.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { label: { type: "string" }, value: { type: "string" } },
+        required: ["label", "value"],
+      },
+    },
+    variants: {
+      type: "array",
+      description: "Varianter (en række pr. størrelse/effekt), hvis databladet har en variant-tabel. Tal som tekst med dansk talformat.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          sku: { type: ["string", "null"], description: "Varenummer" },
+          size: { type: ["string", "null"], description: "Størrelse/mål, fx 'Ø190 mm' eller '1182×145 mm'" },
+          watt: { type: ["string", "null"] },
+          lumen: { type: ["string", "null"] },
+          efficacy: { type: ["string", "null"], description: "lm/W" },
+          kelvin: { type: ["string", "null"], description: "fx '3000/4000 K'" },
+          cri: { type: ["string", "null"], description: "fx 'Ra>80'" },
+        },
+        required: ["sku", "size", "watt", "lumen", "efficacy", "kelvin", "cri"],
+      },
+    },
+    accessories: {
+      type: "array",
+      description: "Tilbehør med varenummer og dansk beskrivelse",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { sku: { type: "string" }, description: { type: "string" } },
+        required: ["sku", "description"],
+      },
+    },
+  },
+  required: [
+    "name", "family", "highlightValue", "highlightUnit", "bullets", "tiles", "ip", "ik",
+    "protectionClass", "dimmable", "dali", "notCoverable", "specs", "variants", "accessories",
+  ],
+};
+
+const DS_SYSTEM = [
+  "Du er produktspecialist og tekstforfatter hos green light, en dansk leverandør af LED-belysning til erhverv.",
+  "Du læser et producent-datablad (ofte engelsk eller tysk) og laver et udkast til green lights eget datablad på dansk.",
+  "Tone: nede på jorden, konkret og let forståelig. Ingen superlativer uden tal bag. Ingen udråbstegn.",
+  "Skriv 100 % korrekt dansk retskrivning: dansk decimalkomma (0,98), tusindtalspunktum (100.000), mellemrum før enheder (51 mm, 4,4 kg), små bogstaver i fællesnavne ('5 års producentgaranti').",
+  "Brug 'effektfaktor' frem for 'powerfactor'. UGR skrives som 'UGR <19' (mindre end).",
+  "Brug kun oplysninger, der fremgår af databladet. Gæt aldrig: brug null eller udelad punktet.",
+  "Nævn ikke producentens navn i tekster, der er rettet mod kunden.",
+].join(" ");
+
+export async function runDatasheetExtract({ pdf, filename, apiKey }) {
+  if (!apiKey) return { status: 500, payload: { error: "Serveren mangler OPENAI_API_KEY." } };
+  if (!pdf) return { status: 400, payload: { error: "'pdf' (dataURL) er påkrævet." } };
+  let parts;
+  try {
+    parts = dataUrlToParts(pdf);
+  } catch {
+    return { status: 400, payload: { error: "pdf skal være en base64 dataURL." } };
+  }
+  if (!parts.mime.includes("pdf")) {
+    return { status: 400, payload: { error: "Filen skal være en PDF (application/pdf)." } };
+  }
+  if (parts.buffer.length > 15 * 1024 * 1024) {
+    return { status: 413, payload: { error: "PDF'en er for stor (maks 15 MB)." } };
+  }
+
+  const model = process.env.DATASHEET_MODEL || process.env.EXTRACT_MODEL || "gpt-5-mini";
+  const body = {
+    model,
+    messages: [
+      { role: "system", content: DS_SYSTEM },
+      {
+        role: "user",
+        content: [
+          { type: "file", file: { filename: filename || "datablad.pdf", file_data: pdf } },
+          { type: "text", text: "Lav et udkast til green lights datablad ud fra dette producent-datablad. Udfyld alle felter i schemaet." },
+        ],
+      },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "greenlight_datasheet", strict: true, schema: DS_SCHEMA },
+    },
+  };
+
+  let res;
+  try {
+    res = await fetch(OPENAI_CHAT_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    return { status: 502, payload: { error: `Kunne ikke nå OpenAI: ${e.message}` } };
+  }
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const err = await res.json();
+      detail = err?.error?.message || JSON.stringify(err);
+    } catch {
+      detail = await res.text().catch(() => "");
+    }
+    return {
+      status: res.status === 401 ? 401 : 502,
+      payload: { error: `OpenAI-fejl (${res.status}): ${String(detail).slice(0, 300)}` },
+    };
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    return { status: 502, payload: { error: "Uventet svar fra OpenAI." } };
+  }
+  const msg = json?.choices?.[0]?.message;
+  if (msg?.refusal) {
+    return { status: 422, payload: { error: `Modellen afviste databladet: ${msg.refusal}` } };
+  }
+  let datasheet;
+  try {
+    datasheet = JSON.parse(msg?.content ?? "");
+  } catch {
+    return { status: 502, payload: { error: "Kunne ikke tolke svaret fra modellen." } };
+  }
+  return { status: 200, payload: { datasheet, model } };
+}
+
 export async function runExtract({ pdf, filename, apiKey }) {
   if (!apiKey) {
     return { status: 500, payload: { error: "Serveren mangler OPENAI_API_KEY." } };

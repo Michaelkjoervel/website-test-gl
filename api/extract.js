@@ -2,6 +2,7 @@
 // api/extract.js  ·  Vercel-adapter: PDF-datablad → armaturdata
 // -----------------------------------------------------------------------------
 // POST /api/extract  { pdf: dataURL, filename? } → { fixture: {...} }
+// POST /api/extract  { pdf, filename?, mode: "datasheet" } → { datasheet: {...} }
 // Kræver login (samme Supabase-verificering som /api/visualize) og tæller på
 // sin egen rate-limit-spand, så datablad-læsning ikke æder genererings-kvoten.
 //
@@ -9,7 +10,7 @@
 // default gpt-5-mini – en billig model; typisk under 10 øre pr. datablad).
 // =============================================================================
 
-import { runExtract, authorize, rateLimit, corsOrigin } from "./_core.mjs";
+import { runExtract, runDatasheetExtract, authorize, rateLimit, corsOrigin } from "./_core.mjs";
 
 export const config = {
   maxDuration: 60,
@@ -56,7 +57,9 @@ export default async function handler(req, res) {
   const rl = rateLimit(`extract:${auth.email || "anonymous"}`);
   if (!rl.ok) return res.status(rl.status).json({ error: rl.reason });
 
-  const { status, payload } = await runExtract({
+  // mode "datasheet" = databladsgeneratoren (udkast til green light-datablad).
+  const run = body?.mode === "datasheet" ? runDatasheetExtract : runExtract;
+  const { status, payload } = await run({
     pdf: body?.pdf,
     filename: body?.filename,
     apiKey: process.env.OPENAI_API_KEY,
