@@ -31,13 +31,15 @@ interface Mark {
   objId?: string;
   /** Billedet er beskåret i PDF'en (clip) – brug det synlige udsnit. */
   clipped?: boolean;
+  /** Hele billedets placering før beskæring (kun når det ikke er roteret). */
+  full?: Box;
 }
 
 export type ImgLabel = "product" | "ambience" | "curve" | "drawing" | "logo" | "icon" | "text" | "table" | "other";
 
 const MAX_PAGES = 4;
 const SMALL_W = 1000; // til AI og segmentering
-const BIG_W = 2400; // til udklip
+const BIG_W = 3000; // til udklip (≈ 360 dpi på A4 – skarpe tegninger)
 
 type PDFPageProxy = Awaited<ReturnType<PDFDocumentProxy["getPage"]>>;
 
@@ -58,7 +60,7 @@ const apply = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x +
 
 type Px = [number, number, number, number]; // x0, y0, x1, y1 i viewport-pixels
 
-async function rasterBoxes(page: PDFPageProxy): Promise<{ box: Box; objId?: string; clipped: boolean }[]> {
+async function rasterBoxes(page: PDFPageProxy): Promise<{ box: Box; objId?: string; clipped: boolean; full?: Box }[]> {
   const vp = page.getViewport({ scale: 1 });
   const ops = await page.getOperatorList();
   const OPS = pdfjs.OPS;
@@ -69,7 +71,7 @@ async function rasterBoxes(page: PDFPageProxy): Promise<{ box: Box; objId?: stri
   let clip: Px = pageRect;
   let lastPath: Px | null = null;
   const stack: { ctm: Matrix; clip: Px }[] = [];
-  const out: { box: Box; objId?: string; clipped: boolean }[] = [];
+  const out: { box: Box; objId?: string; clipped: boolean; full?: Box }[] = [];
   const rectOf = (m: Matrix, x0: number, y0: number, x1: number, y1: number): Px => {
     const pts = [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
     const xs = pts.map((p) => p[0]);
@@ -85,10 +87,12 @@ async function rasterBoxes(page: PDFPageProxy): Promise<{ box: Box; objId?: stri
     h: Math.max(0, r[3] - r[1]) / vp.height,
   });
   const paint = (objId?: string) => {
-    const full = inter(rectOf(ctm, 0, 0, 1, 1), pageRect);
+    const whole = rectOf(ctm, 0, 0, 1, 1);
+    const full = inter(whole, pageRect);
     const vis = inter(full, clip);
     if (pxArea(vis) <= 0) return;
-    out.push({ box: toBox(vis), objId, clipped: pxArea(vis) < 0.9 * pxArea(full) });
+    const upright = Math.abs(ctm[1]) < 1e-6 && Math.abs(ctm[2]) < 1e-6 && ctm[0] > 0 && ctm[3] < 0;
+    out.push({ box: toBox(vis), objId, clipped: pxArea(vis) < 0.9 * pxArea(full), full: upright ? toBox(whole) : undefined });
   };
   for (let i = 0; i < ops.fnArray.length; i++) {
     const fn = ops.fnArray[i];
@@ -114,8 +118,8 @@ async function rasterBoxes(page: PDFPageProxy): Promise<{ box: Box; objId?: stri
   return out;
 }
 
-/** Hent det rå billede (med evt. gennemsigtighed) fra pdf.js. */
-async function rawImage(page: PDFPageProxy, objId: string): Promise<string | null> {
+/** Hent det rå billede (med evt. gennemsigtighed) fra pdf.js – evt. kun det synlige udsnit. */
+async function rawImage(page: PDFPageProxy, objId: string, part?: { vis: Box; full: Box }): Promise<string | null> {
   const store = objId.startsWith("g_") ? page.commonObjs : page.objs;
   const img = await new Promise<unknown>((resolve) => {
     const t = window.setTimeout(() => resolve(null), 4000);
@@ -131,7 +135,7 @@ async function rawImage(page: PDFPageProxy, objId: string): Promise<string | nul
   });
   const o = img as { width?: number; height?: number; bitmap?: ImageBitmap; data?: Uint8ClampedArray; kind?: number } | null;
   if (!o?.width || !o?.height) return null;
-  const c = document.createElement("canvas");
+  let c = document.createElement("canvas");
   c.width = o.width;
   c.height = o.height;
   const ctx = c.getContext("2d")!;
@@ -149,6 +153,21 @@ async function rawImage(page: PDFPageProxy, objId: string): Promise<string | nul
     }
     ctx.putImageData(id, 0, 0);
   } else return null;
+  if (part && part.full.w > 0 && part.full.h > 0) {
+    // Kun den synlige del (fx et foto vist med "object-fit: cover")
+    const fx = (part.vis.x - part.full.x) / part.full.w;
+    const fy = (part.vis.y - part.full.y) / part.full.h;
+    const sx = Math.max(0, Math.round(fx * o.width));
+    const sy = Math.max(0, Math.round(fy * o.height));
+    const sw = Math.min(o.width - sx, Math.round((part.vis.w / part.full.w) * o.width));
+    const sh = Math.min(o.height - sy, Math.round((part.vis.h / part.full.h) * o.height));
+    if (sw < 8 || sh < 8) return null;
+    const cc = document.createElement("canvas");
+    cc.width = sw;
+    cc.height = sh;
+    cc.getContext("2d")!.drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+    c = cc;
+  }
   return c.toDataURL("image/png");
 }
 
@@ -334,7 +353,7 @@ export async function autoExtractImages(pdf: PDFDocumentProxy, onProgress?: (t: 
       return covered < 0.6 * area(b);
     });
     const pageMarks: Mark[] = [
-      ...uniq.map((r) => ({ id: 0, page: p, box: r.box, kind: "raster" as const, objId: r.objId, clipped: r.clipped })),
+      ...uniq.map((r) => ({ id: 0, page: p, box: r.box, kind: "raster" as const, objId: r.objId, clipped: r.clipped, full: r.full })),
       ...regions.map((b) => ({ id: 0, page: p, box: b, kind: "region" as const })),
     ]
       .sort((a, b) => area(b.box) - area(a.box))
@@ -407,7 +426,9 @@ export async function autoExtractImages(pdf: PDFDocumentProxy, onProgress?: (t: 
   const take = async (m: Mark, kind: "product" | "photo" | "lineart"): Promise<DsImage | null> => {
     try {
       let src: string | null = null;
-      if (m.kind === "raster" && m.objId && !m.clipped) src = await rawImage(await pdf.getPage(m.page), m.objId);
+      if (m.kind === "raster" && m.objId && (!m.clipped || m.full)) {
+        src = await rawImage(await pdf.getPage(m.page), m.objId, m.clipped && m.full ? { vis: m.box, full: m.full } : undefined);
+      }
       if (!src) src = cropCanvas(await big(m.page), m.box, kind === "lineart" ? 0.006 : 0);
       let img = await prepareImage(src, kind, { png: kind === "product" });
       if (kind === "product") img = await removeWhiteBackground(img);
@@ -422,14 +443,26 @@ export async function autoExtractImages(pdf: PDFDocumentProxy, onProgress?: (t: 
   const found: string[] = [];
   const missing: string[] = [];
 
-  const products = byLabel("product");
+  // Produktbilleder: det største billede på siden bliver hovedbillede – men
+  // findes der et næsten lige så stort billede i højere opløsning, vælges det,
+  // så hovedbilledet bliver skarpt.
+  const products = byLabel("product").slice(0, 4);
+  const got: { m: Mark; img: DsImage }[] = [];
+  for (const m of products) {
+    const img = await take(m, "product");
+    if (img) got.push({ m, img });
+  }
+  if (got.length > 1) {
+    const maxA = area(got[0].m.box);
+    let best = 0;
+    got.forEach((g, i) => {
+      if (area(g.m.box) >= 0.5 * maxA && g.img.w * g.img.h > got[best].img.w * got[best].img.h) best = i;
+    });
+    if (best) got.unshift(...got.splice(best, 1));
+  }
   const prodSlots: ImageSlot[] = ["hero", "detail1", "detail2"];
   let pi = 0;
-  for (const m of products) {
-    if (pi >= prodSlots.length) break;
-    const img = await take(m, "product");
-    if (img) images[prodSlots[pi++]] = img;
-  }
+  for (const g of got.slice(0, 3)) images[prodSlots[pi++]] = g.img;
   if (pi) found.push(pi === 1 ? "produktbillede" : `produktbillede + ${pi - 1} detaljebillede${pi > 2 ? "r" : ""}`);
   else missing.push("produktbillede");
 
