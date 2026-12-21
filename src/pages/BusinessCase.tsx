@@ -296,19 +296,25 @@ function CaseBody({
         />
         <PaybackCard result={result} active={stats.shown} />
         <StatCard
-          label={`Nettogevinst · ${horizon} år`}
-          value={result.horizonNetSavings}
-          format={dkkInt}
+          label="Energibesparelse"
+          value={result.annualKwhSaved}
+          format={(n) => `${intFmt(n)} kWh/år`}
+          sub={
+            result.savedPct > 0
+              ? `${pct(result.savedPct, 0)} mindre elforbrug end i dag`
+              : undefined
+          }
           active={stats.shown}
           tone="primary"
-          icon={<TrendIcon />}
+          icon={<BoltIcon />}
         />
         <StatCard
-          label={`Afkast · ${horizon} år`}
-          value={result.roiPct}
-          format={(n) => `${intFmt(n)}%`}
+          label="CO₂-besparelse"
+          value={result.co2.annualKg}
+          format={(n) => `${intFmt(n)} kg/år`}
+          sub={`≈ ${da1(result.co2.horizonKg / 1000)} ton over ${horizon} år`}
           active={stats.shown}
-          icon={<SparkIcon />}
+          icon={<LeafIcon size={18} />}
         />
       </div>
 
@@ -383,6 +389,7 @@ function StatCard({
   label,
   value,
   format,
+  sub,
   active,
   tone = "neutral",
   icon,
@@ -390,6 +397,7 @@ function StatCard({
   label: string;
   value: number;
   format: (n: number) => string;
+  sub?: string;
   active: boolean;
   tone?: "neutral" | "primary";
   icon?: ReactNode;
@@ -423,6 +431,15 @@ function StatCard({
       >
         {format(v)}
       </div>
+      {sub && (
+        <div
+          className={`text-xs mt-0.5 ${
+            primary ? "text-white/80" : "text-ink-mute"
+          }`}
+        >
+          {sub}
+        </div>
+      )}
     </div>
   );
 }
@@ -1050,11 +1067,11 @@ function ClockIcon() {
     </svg>
   );
 }
-function TrendIcon() {
+function BoltIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
       <path
-        d="M3 17l6-6 4 4 8-8M21 7v5m0-5h-5"
+        d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
@@ -1063,22 +1080,9 @@ function TrendIcon() {
     </svg>
   );
 }
-function SparkIcon() {
+function LeafIcon({ size = 20 }: { size?: number }) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-      <path
-        d="M12 3v4M12 17v4M5 12H1M23 12h-4M6 6l-2-2M20 20l-2-2M6 18l-2 2M20 4l-2 2"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
-function LeafIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <path
         d="M5 21c0-9 7-15 16-15 0 9-6 15-15 15-.5 0-1 0-1 0zM5 21c1-4 3-7 7-9"
         stroke="currentColor"

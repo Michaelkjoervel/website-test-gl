@@ -1797,19 +1797,29 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SmallStat({ label, value }: { label: string; value: string }) {
+function SmallStat({
+  label,
+  value,
+  sub,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+}) {
   return (
     <div className="rounded-xl bg-surface-soft border border-surface-line px-4 py-3">
       <div className="text-[11px] uppercase tracking-wider text-ink-mute">
         {label}
       </div>
       <div className="font-bold text-ink mt-0.5">{value}</div>
+      {sub && <div className="text-[11px] text-ink-mute mt-0.5">{sub}</div>}
     </div>
   );
 }
 
-// Live forretningscase i energitrinnet: tilbagebetaling, gevinst og CO₂
-// beregnet ud fra det aktuelle prisoverslag og før/efter-sammenligningen.
+// Live forretningscase i energitrinnet: tilbagebetaling, årlig besparelse,
+// energi- og CO₂-besparelse beregnet ud fra det aktuelle prisoverslag og
+// før/efter-sammenligningen.
 function BusinessCasePanel({
   businessCase,
   compact,
@@ -1835,22 +1845,26 @@ function BusinessCasePanel({
 
       {bc.hasData ? (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <SmallStat
               label="Sparet pr. år"
               value={dkkInt(bc.firstYearTotalSavingsKr)}
             />
             <SmallStat
-              label={`Nettogevinst · ${bc.horizonYears} år`}
-              value={dkkInt(bc.horizonNetSavings)}
+              label="Energibesparelse"
+              value={`${num.format(Math.round(bc.annualKwhSaved))} kWh/år`}
+              sub={
+                bc.savedPct > 0
+                  ? `${pct(bc.savedPct, 0)} mindre elforbrug end i dag`
+                  : undefined
+              }
             />
             <SmallStat
-              label={`Afkast · ${bc.horizonYears} år`}
-              value={`${num.format(Math.round(bc.roiPct))}%`}
-            />
-            <SmallStat
-              label="CO₂ sparet pr. år"
-              value={`${num.format(Math.round(bc.co2.annualKg))} kg`}
+              label="CO₂-besparelse"
+              value={`${num.format(Math.round(bc.co2.annualKg))} kg/år`}
+              sub={`≈ ${(bc.co2.horizonKg / 1000).toLocaleString("da-DK", {
+                maximumFractionDigits: 1,
+              })} ton over ${bc.horizonYears} år`}
             />
           </div>
           <div className="text-[11px] text-ink-mute mt-2">
@@ -1865,7 +1879,8 @@ function BusinessCasePanel({
       ) : (
         <p className="text-sm text-ink-mute">
           Udfyld antal armaturer, brændetimer og elpris på det tekniske trin —
-          så beregnes tilbagebetalingstid, gevinst og CO₂ automatisk her.
+          så beregnes tilbagebetalingstid, energi- og CO₂-besparelse
+          automatisk her.
         </p>
       )}
     </div>
