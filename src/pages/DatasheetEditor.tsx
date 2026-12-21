@@ -4,6 +4,7 @@ import { DatasheetPreview, type PreviewHandle } from "../components/datasheet/Da
 import { ImageSlotField } from "../components/datasheet/ImageSlotField";
 import { PdfCropper } from "../components/datasheet/PdfCropper";
 import { applyExtracted, extractFromSupplierPdf } from "../lib/datasheet/extract";
+import { autoExtractImages } from "../lib/datasheet/autoImages";
 import { canvasThumb, prepareImage, slotKind } from "../lib/datasheet/images";
 import { openPdf, type PDFDocumentProxy } from "../lib/datasheet/pdfjs";
 import { applyAllFixes, proofread } from "../lib/datasheet/proofread";
@@ -100,6 +101,9 @@ export function DatasheetEditor() {
   const [supplier, setSupplier] = useState<{ file: File; pdf: PDFDocumentProxy } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [imgBusy, setImgBusy] = useState<string | null>(null);
+  const [imgMsg, setImgMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const working = aiBusy || Boolean(imgBusy);
   const [cropSlot, setCropSlot] = useState<ImageSlot | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -157,33 +161,59 @@ export function DatasheetEditor() {
       return;
     }
     setAiMsg(null);
+    let pdf: PDFDocumentProxy;
     try {
-      const pdf = await openPdf(await file.arrayBuffer());
+      pdf = await openPdf(await file.arrayBuffer());
       setSupplier({ file, pdf });
     } catch {
       setAiMsg({ kind: "error", text: "PDF'en kunne ikke åbnes." });
       return;
     }
-    runAi(file);
+    runAll(file, pdf);
   };
 
-  const runAi = async (file: File) => {
-    const hasText = ds.name.trim() || ds.bullets.some((b) => b.title.trim());
-    if (hasText && !window.confirm("AI'en udfylder tekstfelterne på ny og overskriver det, der står nu. Billeder bevares. Fortsæt?")) return;
+  /** Hent ALT, hvad der kan hentes: tekster og billeder på én gang. */
+  const runAll = async (file: File, pdf: PDFDocumentProxy) => {
+    const hasContent = ds.name.trim() || ds.bullets.some((b) => b.title.trim()) || Object.keys(ds.images).length > 0;
+    if (hasContent && !window.confirm("AI'en udfylder tekster og billeder på ny og overskriver det, der står nu. Fortsæt?")) return;
+    await Promise.all([runText(file), runImages(pdf)]);
+  };
+
+  const runText = async (file: File) => {
     setAiBusy(true);
     setAiMsg(null);
     try {
       const x = await extractFromSupplierPdf(file);
       setDs((prev) => applyExtracted(prev, x));
       setDirty(true);
-      setAiMsg({
-        kind: "ok",
-        text: "Udkastet er klar. Læs det hele igennem – især tal og påstande – og klip billederne ud af PDF'en under trin 3.",
-      });
+      setAiMsg({ kind: "ok", text: "Teksterne er udfyldt. Læs dem igennem – især tal og påstande." });
     } catch (e) {
       setAiMsg({ kind: "error", text: e instanceof Error ? e.message : "AI-læsningen mislykkedes." });
     } finally {
       setAiBusy(false);
+    }
+  };
+
+  const runImages = async (pdf: PDFDocumentProxy) => {
+    setImgBusy("Finder billeder …");
+    setImgMsg(null);
+    try {
+      const r = await autoExtractImages(pdf, setImgBusy);
+      if (Object.keys(r.images).length) {
+        setDs((prev) => ({ ...prev, images: { ...prev.images, ...r.images } }));
+        setDirty(true);
+      }
+      const parts = [];
+      if (r.found.length) parts.push(`Billeder hentet: ${r.found.join(", ")}.`);
+      if (r.missing.length) parts.push(`Ikke fundet: ${r.missing.join(", ")} – upload eller klip dem selv under trin 3.`);
+      setImgMsg({ kind: r.found.length ? "ok" : "error", text: parts.join(" ") });
+    } catch (e) {
+      setImgMsg({
+        kind: "error",
+        text: `Billederne kunne ikke hentes automatisk (${e instanceof Error ? e.message : "ukendt fejl"}). Brug “Klip fra PDF” under trin 3.`,
+      });
+    } finally {
+      setImgBusy(null);
     }
   };
 
@@ -293,10 +323,10 @@ export function DatasheetEditor() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,500px)]">
         {/* ---------------- Formular ---------------- */}
         <div className="space-y-5 min-w-0">
-          <Section n={1} title="Start med leverandørens datablad" desc="Upload producentens PDF. AI laver et dansk udkast til tekster og tekniske data, og du kan klippe billeder ud af PDF'en.">
+          <Section n={1} title="Start med leverandørens datablad" desc="Upload producentens PDF. Generatoren henter selv tekster, tekniske data og billeder – du retter bagefter til.">
             <label
               className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center cursor-pointer transition-colors ${
-                aiBusy ? "opacity-60 pointer-events-none" : "border-surface-line hover:border-brand-400 hover:bg-brand-50/40"
+                working ? "opacity-60 pointer-events-none" : "border-surface-line hover:border-brand-400 hover:bg-brand-50/40"
               }`}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
@@ -305,27 +335,31 @@ export function DatasheetEditor() {
               }}
             >
               <span className="text-sm font-semibold text-ink">
-                {aiBusy ? "AI læser databladet … (op til et minut)" : supplier ? supplier.file.name : "Træk leverandørens PDF hertil, eller klik for at vælge"}
+                {working ? "AI læser databladet … (op til et minut)" : supplier ? supplier.file.name : "Træk leverandørens PDF hertil, eller klik for at vælge"}
               </span>
-              <span className="text-[11px] text-ink-mute">PDF, maks. ca. 3 MB til AI-læsning</span>
+              <span className="text-[11px] text-ink-mute">
+                {working
+                  ? [aiBusy ? "Læser tekster og tekniske data …" : "Tekster: færdig", imgBusy ?? "Billeder: færdig"].join(" · ")
+                  : "Tekster, tekniske data og billeder hentes automatisk. Tekst-læsning: maks. ca. 3 MB."}
+              </span>
               <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => {
                 onSupplierFile(e.target.files?.[0]);
                 e.target.value = "";
               }} />
             </label>
-            {supplier && !aiBusy && (
+            {supplier && !working && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <button className="btn-outline text-xs" onClick={() => runAi(supplier.file)}>
+                <button className="btn-outline text-xs" onClick={() => runAll(supplier.file, supplier.pdf)}>
                   Udfyld med AI igen
                 </button>
                 <span className="text-[11px] text-ink-mute self-center">PDF'en bruges kun nu og gemmes ikke.</span>
               </div>
             )}
-            {aiMsg && (
-              <div className={`mt-3 rounded-xl text-sm px-4 py-2.5 border ${aiMsg.kind === "ok" ? "bg-brand-50 border-brand-100 text-brand-800" : "bg-red-50 border-red-200 text-red-700"}`}>
-                {aiMsg.text}
+            {[aiMsg, imgMsg].filter(Boolean).map((m, i) => (
+              <div key={i} className={`mt-3 rounded-xl text-sm px-4 py-2.5 border ${m!.kind === "ok" ? "bg-brand-50 border-brand-100 text-brand-800" : "bg-red-50 border-red-200 text-red-700"}`}>
+                {m!.text}
               </div>
-            )}
+            ))}
           </Section>
 
           <Section n={2} title="Produkt">
@@ -354,7 +388,7 @@ export function DatasheetEditor() {
             </div>
           </Section>
 
-          <Section n={3} title="Billeder" desc={supplier ? "Brug “Klip fra PDF” til kurver, tegninger og produktfotos fra leverandørens datablad." : "Upload leverandørens PDF i trin 1 for at kunne klippe billeder direkte ud af den."}>
+          <Section n={3} title="Billeder" desc={supplier ? "Billederne er hentet automatisk. Er et forkert, så brug “Skift” eller “Klip fra PDF”." : "Hentes automatisk, når du uploader leverandørens PDF i trin 1."}>
             <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {IMAGE_SLOTS.map((s) => (
                 <ImageSlotField
@@ -371,7 +405,7 @@ export function DatasheetEditor() {
             </div>
           </Section>
 
-          <Section n={4} title="Fremhævet nøgletal" desc="Vises i en rund mærkat ved produktbilledet. Lad feltet stå tomt for at skjule den.">
+          <Section n={4} title="Fremhævet nøgletal" desc="Vises i et felt til højre for produktbilledet. Lad feltet stå tomt for at skjule det.">
             <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
               <label className="space-y-1">
                 <span className="label">Tal</span>

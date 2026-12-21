@@ -27,7 +27,7 @@ export function ImageSlotField({ slot, label, hint, image, canCrop, onChange, on
     setBusy(true);
     setError(null);
     try {
-      let img = await prepareImage(src, kind);
+      let img = await prepareImage(src, kind, { png: kind === "product" });
       if (kind === "product" && (await hasWhiteBorder(img))) img = await removeWhiteBackground(img);
       onChange(img);
     } catch {

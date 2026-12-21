@@ -3,6 +3,7 @@
 // -----------------------------------------------------------------------------
 // POST /api/extract  { pdf: dataURL, filename? } → { fixture: {...} }
 // POST /api/extract  { pdf, filename?, mode: "datasheet" } → { datasheet: {...} }
+// POST /api/extract  { pages, marks, mode: "images" } → { labels: [{ id, label }] }
 // Kræver login (samme Supabase-verificering som /api/visualize) og tæller på
 // sin egen rate-limit-spand, så datablad-læsning ikke æder genererings-kvoten.
 //
@@ -10,7 +11,7 @@
 // DATASHEET_MODEL (valgfri; standard gpt-5.4-mini med gpt-5.5 som reserve).
 // =============================================================================
 
-import { runExtract, runDatasheetExtract, authorize, rateLimit, corsOrigin } from "./_core.mjs";
+import { runExtract, runDatasheetExtract, runImageClassify, authorize, rateLimit, corsOrigin } from "./_core.mjs";
 
 export const config = {
   maxDuration: 60,
@@ -57,6 +58,11 @@ export default async function handler(req, res) {
   const rl = rateLimit(`extract:${auth.email || "anonymous"}`);
   if (!rl.ok) return res.status(rl.status).json({ error: rl.reason });
 
+  // mode "images" = find billederne i leverandørens PDF (databladsgeneratoren).
+  if (body?.mode === "images") {
+    const out = await runImageClassify({ pages: body?.pages, marks: body?.marks, apiKey: process.env.OPENAI_API_KEY });
+    return res.status(out.status).json(out.payload);
+  }
   // mode "datasheet" = databladsgeneratoren (udkast til green light-datablad).
   const run = body?.mode === "datasheet" ? runDatasheetExtract : runExtract;
   const { status, payload } = await run({
