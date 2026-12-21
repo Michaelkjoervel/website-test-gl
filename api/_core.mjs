@@ -632,6 +632,89 @@ const DS_SYSTEM = [
   "Nævn ikke producentens navn i tekster, der er rettet mod kunden.",
 ].join(" ");
 
+// ---------------------------------------------------------------------------
+// Billedgenkendelse til databladsgeneratoren (mode "images").
+// Browseren finder alle billeder og grafik-områder i leverandørens PDF og
+// tegner nummererede rammer om dem. Modellen afgør kun, hvad hvert nummer er
+// – den skal ikke selv gætte koordinater, så udklippene bliver præcise.
+// ---------------------------------------------------------------------------
+
+const IMG_LABELS = ["product", "ambience", "curve", "drawing", "logo", "icon", "text", "table", "other"];
+
+const IMG_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          id: { type: "integer" },
+          label: { type: "string", enum: IMG_LABELS },
+        },
+        required: ["id", "label"],
+      },
+    },
+  },
+  required: ["items"],
+};
+
+const IMG_SYSTEM = [
+  "Du ser sider fra et producent-datablad for et belysningsarmatur. Hvert billede og grafikområde har en farvet ramme med et nummer i øverste venstre hjørne.",
+  "Klassificér HVERT nummer med præcis én label:",
+  "product = foto eller rendering af selve armaturet/produktet (også set fra siden eller tæt på), uden rum omkring;",
+  "ambience = miljøbillede, hvor armaturet eller lyset ses i brug i et rum eller udendørs;",
+  "curve = lysfordelingskurve/polardiagram eller anden fotometrisk graf;",
+  "drawing = teknisk tegning/målskitse af armaturet (streger med mål);",
+  "logo = firmalogo; icon = små symboler som CE, IP, klasse, WEEE, certificeringer;",
+  "text = tekstafsnit eller overskrifter; table = tabel; other = alt andet (fx farvede bånd, pynt, tilbehør uden armatur).",
+  "Hvis en ramme indeholder både en tegning og tekst, så vælg det, der fylder mest.",
+].join(" ");
+
+export async function runImageClassify({ pages, marks, apiKey }) {
+  if (!apiKey) return { status: 500, payload: { error: "Serveren mangler OPENAI_API_KEY." } };
+  if (!Array.isArray(pages) || !pages.length) return { status: 400, payload: { error: "'pages' mangler." } };
+  if (pages.length > 6) return { status: 400, payload: { error: "Maks 6 sider." } };
+  const content = [];
+  for (const p of pages) {
+    if (typeof p?.image !== "string" || !/^data:image\/(jpeg|png);base64,/.test(p.image)) {
+      return { status: 400, payload: { error: "Hver side skal være et JPEG/PNG-dataURL." } };
+    }
+    const ids = (marks || []).filter((m) => m.page === p.page).map((m) => m.id);
+    content.push({ type: "text", text: `Side ${p.page}. Numre på denne side: ${ids.join(", ") || "ingen"}.` });
+    content.push({ type: "image_url", image_url: { url: p.image, detail: "high" } });
+  }
+  content.push({ type: "text", text: "Returnér en label for hvert nummer." });
+
+  const body = {
+    messages: [
+      { role: "system", content: IMG_SYSTEM },
+      { role: "user", content },
+    ],
+    response_format: { type: "json_schema", json_schema: { name: "datasheet_images", strict: true, schema: IMG_SCHEMA } },
+  };
+  const sent = await postChatWithFallback(body, [process.env.DATASHEET_MODEL, process.env.EXTRACT_MODEL], apiKey);
+  if (sent.error) return sent.error;
+  const { res, model } = sent;
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    return { status: 502, payload: { error: "Uventet svar fra OpenAI." } };
+  }
+  const msg = json?.choices?.[0]?.message;
+  if (msg?.refusal) return { status: 422, payload: { error: `Modellen afviste: ${msg.refusal}` } };
+  let parsed;
+  try {
+    parsed = JSON.parse(msg?.content ?? "");
+  } catch {
+    return { status: 502, payload: { error: "Kunne ikke tolke svaret fra modellen." } };
+  }
+  return { status: 200, payload: { labels: parsed.items ?? [], model } };
+}
+
 export async function runDatasheetExtract({ pdf, filename, apiKey }) {
   if (!apiKey) return { status: 500, payload: { error: "Serveren mangler OPENAI_API_KEY." } };
   if (!pdf) return { status: 400, payload: { error: "'pdf' (dataURL) er påkrævet." } };

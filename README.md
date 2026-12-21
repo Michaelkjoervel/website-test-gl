@@ -561,12 +561,19 @@ skabelonen: man udfylder indhold, og layoutet klarer sig selv.
 
 **Sådan bruges den**
 
-1. **Nyt datablad** → træk leverandørens PDF ind. AI laver et dansk udkast til
-   produktnavn, salgspunkter, nøgletal, ikoner, tekniske data, varianter og
-   tilbehør (samme `/api/extract`-endpoint som Universet, med `mode: "datasheet"`).
-2. **Billeder**: upload, træk-og-slip, indsæt med Ctrl+V – eller **Klip fra PDF**
-   for at trække lysfordelingskurve, tegninger og produktfotos direkte ud af
-   leverandørens PDF. Hvid baggrund på produktbilleder fjernes automatisk.
+1. **Nyt datablad** → træk leverandørens PDF ind. Generatoren henter alt, hvad
+   den kan, på én gang:
+   - **Tekst**: AI laver et dansk udkast til produktnavn, salgspunkter,
+     nøgletal, ikoner, tekniske data, varianter og tilbehør (`/api/extract`
+     med `mode: "datasheet"`).
+   - **Billeder**: pdf.js finder de indlejrede fotos (inkl. beskæring) og
+     vektortegninger på de første 4 sider. Hver kandidat får en nummereret
+     ramme, og AI afgør, hvad der er produkt, miljøbillede, kurve, tegning,
+     logo osv. (`mode: "images"`). Produktbilleder får fjernet baggrunden og
+     beskæres til selve armaturet.
+   Et upload bruger derfor 2 AI-kald (grænsen er 20 kald pr. bruger pr. time).
+2. **Billeder** kan altid skiftes bagefter: upload, træk-og-slip, indsæt med
+   Ctrl+V – eller **Klip fra PDF**. Baggrundsfjernelse kan slås fra pr. billede.
 3. Ret teksterne til. Forhåndsvisningen til højre er den rigtige PDF.
 4. **Tjek før du henter** viser layoutadvarsler (fx for lang tekst, manglende
    billeder) og et sprogtjek efter dansk retskrivning med **Ret alle**.
@@ -578,7 +585,7 @@ skabelonen: man udfylder indhold, og layoutet klarer sig selv.
 - Kør `supabase/schema.sql` igen i Supabase → SQL Editor (opretter tabellen
   `datasheets`; scriptet er idempotent).
 - Deploy den nyeste version af `api/` på Vercel, så `/api/extract` kender
-  `mode: "datasheet"`. Valgfri env: `DATASHEET_MODEL` (ellers `EXTRACT_MODEL`
+  `mode: "datasheet"` og `mode: "images"`. Valgfri env: `DATASHEET_MODEL` (ellers `EXTRACT_MODEL`
   eller `gpt-5.4-mini`; lukker en model, prøves `gpt-5.5` automatisk).
 
 **Kode**
@@ -588,7 +595,8 @@ src/lib/datasheet/
 ├── types.ts       – datamodel + standardværdier
 ├── render.ts      – selve PDF-layoutet (jsPDF, Open Sans indlejret)
 ├── icons.ts       – LED/IP/IK/CE/klasse/DALI m.fl. tegnet som vektor
-├── images.ts      – nedskalering + fjernelse af hvid baggrund
+├── images.ts      – nedskalering + fjernelse af baggrund
+├── autoImages.ts  – finder og klassificerer billeder i leverandørens PDF
 ├── pdfjs.ts       – pdf.js til forhåndsvisning og udklip
 ├── extract.ts     – AI-udkast fra leverandørens PDF
 ├── proofread.ts   – sprog- og typografiregler (dansk)

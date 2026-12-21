@@ -304,35 +304,39 @@ function page1(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
   const hasBadge = Boolean(hv);
   const heroTop = 38;
   const heroH = 80;
-  const heroW = hasBadge ? 128 : PAGE_W - M * 2;
+  const heroW = hasBadge ? 132 : PAGE_W - M * 2;
   const hero = ds.images.hero;
   if (hero) drawContain(doc, hero, M, heroTop, heroW, heroH);
   else warn.push("Side 1: Der mangler et produktbillede.");
 
   if (hasBadge) {
-    const cx = 170;
-    const cy = heroTop + heroH / 2;
-    const r = 23;
+    // Samme formsprog som nøgletallene: afrundet felt, grøn farve og
+    // etiket/tal-typografi – men hvidt, så det står klart på den grønne baggrund.
+    const bw = 46;
+    const bh = 36;
+    const bx = PAGE_W - M - bw;
+    const by = heroTop + (heroH - bh) / 2;
+    const bar = 3.2;
+    doc.setFillColor(C.green);
+    doc.roundedRect(bx, by, bw, bh, 1.4, 1.4, "F");
     doc.setFillColor("#FFFFFF");
-    doc.circle(cx, cy, r + 1.4, "F");
-    doc.setFillColor(C.navy);
-    doc.circle(cx, cy, r, "F");
-    const vs = fitSize(doc, hv, "bold", 28, 12, r * 1.55);
-    font(doc, "bold", vs, "#FFFFFF");
-    const unitLines = (() => {
-      font(doc, "semibold", 9.5, "#FFFFFF");
-      return hu ? (doc.splitTextToSize(hu, r * 1.45) as string[]).slice(0, 3) : [];
-    })();
-    const vH = vs * PT * 1.05;
-    const uH = unitLines.length * lineH(9.5, 1.15);
-    const total = vH + (unitLines.length ? 1.2 + uH : 0);
-    let y = cy - total / 2;
-    font(doc, "bold", vs, "#FFFFFF");
-    doc.text(hv, cx, y, { baseline: "top", align: "center" });
-    y += vH + 1.2;
+    doc.roundedRect(bx, by + bar, bw, bh - bar, 1.4, 1.4, "F");
+    doc.rect(bx, by + bar, bw, 2, "F"); // skarp overgang under den grønne kant
+
+    const inner = bw - 6;
+    const vs = fitSize(doc, hv, "bold", 30, 14, inner);
+    font(doc, "regular", 10);
+    const unitLines = hu ? (doc.splitTextToSize(hu, inner) as string[]).slice(0, 2) : [];
+    const vH = vs * PT * 1.0;
+    const uH = unitLines.length * lineH(10, 1.15);
+    const gapVU = unitLines.length ? 1.6 : 0;
+    let y = by + bar + (bh - bar - vH - gapVU - uH) / 2;
+    font(doc, "bold", vs, C.ink);
+    doc.text(hv, bx + bw / 2, y, { baseline: "top", align: "center" });
+    y += vH + gapVU;
     if (unitLines.length) {
-      font(doc, "semibold", 9.5, "#FFFFFF");
-      doc.text(unitLines, cx, y, { baseline: "top", align: "center", lineHeightFactor: 1.15 });
+      font(doc, "regular", 10, C.ink);
+      doc.text(unitLines, bx + bw / 2, y, { baseline: "top", align: "center", lineHeightFactor: 1.15 });
     }
   }
 

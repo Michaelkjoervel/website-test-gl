@@ -16,7 +16,7 @@
 // =============================================================================
 
 import { createServer } from "node:http";
-import { runVisualize, runExtract, runDatasheetExtract, checkKey, authorize, rateLimit, corsOrigin } from "../api/_core.mjs";
+import { runVisualize, runExtract, runDatasheetExtract, runImageClassify, checkKey, authorize, rateLimit, corsOrigin } from "../api/_core.mjs";
 
 const PORT = process.env.PORT || 8787;
 
@@ -81,6 +81,10 @@ const server = createServer(async (req, res) => {
     if (path === "/api/extract") {
       const rl = rateLimit(`extract:${auth.email || "anonymous"}`);
       if (!rl.ok) return sendJson(res, rl.status, { error: rl.reason });
+      if (body?.mode === "images") {
+        const out = await runImageClassify({ pages: body?.pages, marks: body?.marks, apiKey: process.env.OPENAI_API_KEY });
+        return sendJson(res, out.status, out.payload);
+      }
       const run = body?.mode === "datasheet" ? runDatasheetExtract : runExtract;
       const { status, payload } = await run({
         pdf: body?.pdf,
