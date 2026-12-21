@@ -146,7 +146,7 @@ kelvin, CRI, spredning, IP, UGR, levetid, mål, beskrivelse og lyskarakter.
 Felter, der ikke fremgår af databladet, røres ikke, og man gennemgår altid
 resultatet før *Gem*. Teknisk: PDF'en sendes til proxyens `/api/extract`
 (`api/extract.js` → `runExtract` i `_core.mjs`), som kalder en billig
-OpenAI-model (default `gpt-5-mini`, override med `EXTRACT_MODEL`-env) med
+OpenAI-model (default `gpt-5.4-mini` med `gpt-5.5` som reserve, override med `EXTRACT_MODEL`-env) med
 fil-input + strengt JSON-schema. Kræver login og kører på sin egen
 rate-limit-spand; typisk pris under 10 øre pr. datablad.
 
@@ -579,7 +579,7 @@ skabelonen: man udfylder indhold, og layoutet klarer sig selv.
   `datasheets`; scriptet er idempotent).
 - Deploy den nyeste version af `api/` på Vercel, så `/api/extract` kender
   `mode: "datasheet"`. Valgfri env: `DATASHEET_MODEL` (ellers `EXTRACT_MODEL`
-  eller `gpt-5-mini`).
+  eller `gpt-5.4-mini`; lukker en model, prøves `gpt-5.5` automatisk).
 
 **Kode**
 

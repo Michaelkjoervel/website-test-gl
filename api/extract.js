@@ -6,8 +6,8 @@
 // Kræver login (samme Supabase-verificering som /api/visualize) og tæller på
 // sin egen rate-limit-spand, så datablad-læsning ikke æder genererings-kvoten.
 //
-// Env: OPENAI_API_KEY (påkrævet), SUPABASE_* (login), EXTRACT_MODEL (valgfri,
-// default gpt-5-mini – en billig model; typisk under 10 øre pr. datablad).
+// Env: OPENAI_API_KEY (påkrævet), SUPABASE_* (login), EXTRACT_MODEL /
+// DATASHEET_MODEL (valgfri; standard gpt-5.4-mini med gpt-5.5 som reserve).
 // =============================================================================
 
 import { runExtract, runDatasheetExtract, authorize, rateLimit, corsOrigin } from "./_core.mjs";
