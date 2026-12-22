@@ -15,6 +15,7 @@ import jsPDF from "jspdf";
 import { DS_BRAND } from "./brand";
 import type { Datasheet, DsImage, DsIcons } from "./types";
 import { drawIcon, iconList } from "./icons";
+import { trimImage, upscaleForPrint } from "./images";
 
 const C = DS_BRAND.colors;
 const PAGE_W = 210;
@@ -132,13 +133,36 @@ function imgFormat(src: string): string {
   return /^data:image\/png/i.test(src) ? "PNG" : "JPEG";
 }
 
-function drawContain(doc: jsPDF, img: DsImage, x: number, y: number, w: number, h: number, valign: "middle" | "top" = "middle") {
-  if (!img.w || !img.h || w <= 0 || h <= 0) return;
-  const r = Math.min(w / img.w, h / img.h);
+/** Billede klar til tryk: evt. blødt forstørret, med den oprindelige bredde i pixels. */
+type RImg = DsImage & { nativeW?: number };
+
+/** Mindst så mange pixels pr. mm (≈ 120 dpi), før et produktbillede vises mindre for at forblive skarpt. */
+const MIN_PX_PER_MM = 120 / 25.4;
+
+/**
+ * Tegn billedet så stort som muligt i kassen. Med minPxPerMm vises det aldrig
+ * større, end opløsningen tillader. Returnerer, hvor stor en andel af den
+ * mulige størrelse der blev brugt (1 = fuld størrelse).
+ */
+function drawContain(
+  doc: jsPDF,
+  img: RImg,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  valign: "middle" | "top" = "middle",
+  minPxPerMm?: number,
+): number {
+  if (!img.w || !img.h || w <= 0 || h <= 0) return 1;
+  const fit = Math.min(w / img.w, h / img.h);
+  let r = fit;
+  if (minPxPerMm) r = Math.min(r, (img.nativeW ?? img.w) / minPxPerMm / img.w);
   const dw = img.w * r;
   const dh = img.h * r;
   const dy = valign === "top" ? y : y + (h - dh) / 2;
   doc.addImage(img.src, imgFormat(img.src), x + (w - dw) / 2, dy, dw, dh, undefined, "FAST");
+  return r / fit;
 }
 
 function drawCover(doc: jsPDF, img: DsImage, x: number, y: number, w: number, h: number) {
@@ -305,9 +329,15 @@ function page1(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
   const heroTop = 38;
   const heroH = 80;
   const heroW = hasBadge ? 132 : PAGE_W - M * 2;
-  const hero = ds.images.hero;
-  if (hero) drawContain(doc, hero, M, heroTop, heroW, heroH);
-  else warn.push("Side 1: Der mangler et produktbillede.");
+  const hero = ds.images.hero as RImg | undefined;
+  if (hero) {
+    const used = drawContain(doc, hero, M, heroTop, heroW, heroH, "middle", MIN_PX_PER_MM);
+    if (used < 0.85) {
+      warn.push(
+        `Side 1: Produktbilledet har lav opløsning (${hero.nativeW ?? hero.w} px bredt), så det vises mindre for at forblive skarpt. Brug gerne et større billede, fx fra leverandørens hjemmeside.`,
+      );
+    }
+  } else warn.push("Side 1: Der mangler et produktbillede.");
 
   if (hasBadge) {
     // Samme formsprog som nøgletallene: afrundet felt, grøn farve og
@@ -428,11 +458,11 @@ function page1(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
   const details = [ds.images.detail1, ds.images.detail2].filter(Boolean) as DsImage[];
   const dTop = Math.max(iy, 196);
   const dH = CONTENT_BOTTOM - dTop;
-  if (details.length === 1) drawContain(doc, details[0], rightX, dTop, rightW, dH);
+  if (details.length === 1) drawContain(doc, details[0], rightX, dTop, rightW, dH, "middle", MIN_PX_PER_MM);
   if (details.length === 2) {
     const w = (rightW - 6) / 2;
-    drawContain(doc, details[0], rightX, dTop, w, dH);
-    drawContain(doc, details[1], rightX + w + 6, dTop, w, dH);
+    drawContain(doc, details[0], rightX, dTop, w, dH, "middle", MIN_PX_PER_MM);
+    drawContain(doc, details[1], rightX + w + 6, dTop, w, dH, "middle", MIN_PX_PER_MM);
   }
 
   footer(doc, ds, 1);
@@ -523,16 +553,18 @@ function page2(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
   const curves = [ds.images.curve1, ds.images.curve2].filter(Boolean) as DsImage[];
   const drawings = [ds.images.drawing1, ds.images.drawing2].filter(Boolean) as DsImage[];
   const hasRowC = curves.length > 0 || drawings.length > 0;
-  const rowCMin = hasRowC ? 8.2 + 48 : 0;
+  // Tegninger og kurver skal kunne læses: de får mindst 72 mm i højden, og
+  // miljøbilledet giver plads først.
+  const rowCMin = hasRowC ? 8.2 + 72 : 0;
 
-  // --- Miljøbillede: så højt som pladsen tillader (60-112 mm)
+  // --- Miljøbillede: så højt som pladsen tillader (50-112 mm)
   const amb = [ds.images.ambience1, ds.images.ambience2].filter(Boolean) as DsImage[];
   let top: number;
   const gapAfterImg = 8;
   const needed = rowA + (rowA ? 7 : 0) + rowB + rowCMin;
   if (amb.length) {
     const avail = CONTENT_BOTTOM - needed - gapAfterImg;
-    const ah = Math.max(60, Math.min(112, avail));
+    const ah = Math.max(50, Math.min(112, avail));
     if (amb.length === 1) drawCover(doc, amb[0], 0, 0, PAGE_W, ah);
     else {
       drawCover(doc, amb[0], 0, 0, PAGE_W / 2 - 0.6, ah);
@@ -602,10 +634,19 @@ function page2(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
   if (hasRowC) {
     const h = Math.max(30, CONTENT_BOTTOM - y - 8.2);
     if (curves.length && drawings.length) {
+      // Fordel bredden efter billedernes form, så begge bliver så store som
+      // muligt (kurver er tit kvadratiske, tegninger brede).
+      const need = (imgs: DsImage[]) => imgs.reduce((s2, im) => s2 + im.w / im.h, 0) * h + (imgs.length - 1) * 4;
+      const nc = need(curves);
+      const nd = need(drawings);
+      const avail = fullW - colGap;
+      let cw = nc + nd <= avail ? nc + (avail - nc - nd) * (nc / (nc + nd)) : avail * (nc / (nc + nd));
+      cw = Math.max(avail * 0.3, Math.min(avail * 0.55, cw));
+      const dx = M + cw + colGap;
       heading(doc, "Lysfordelingskurve", M, y);
-      heading(doc, "Tekniske mål og tegninger", rightX, y);
-      drawImagePair(doc, curves, M, y + 8.2, colW, h);
-      drawImagePair(doc, drawings, rightX, y + 8.2, colW, h);
+      heading(doc, "Tekniske mål og tegninger", dx, y);
+      drawImagePair(doc, curves, M, y + 8.2, cw, h);
+      drawImagePair(doc, drawings, dx, y + 8.2, avail - cw, h);
     } else if (curves.length) {
       heading(doc, "Lysfordelingskurve", M, y);
       drawImagePair(doc, curves, M, y + 8.2, curves.length === 2 ? fullW : colW, h);
@@ -623,6 +664,40 @@ function page2(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
 // ---------------------------------------------------------------------------
 // Offentligt API
 // ---------------------------------------------------------------------------
+
+// Små produktbilleder forstørres blødt og opskarpes, og tegninger/kurver
+// beskæres til indholdet. Det sker én gang pr. billede (gemmes i hukommelsen).
+const upCache = new Map<string, RImg>();
+async function printReady(ds: Datasheet): Promise<Datasheet> {
+  const images = { ...ds.images };
+  for (const slot of ["hero", "detail1", "detail2"] as const) {
+    const img = images[slot];
+    if (!img || img.w >= 1100) continue;
+    let up = upCache.get(img.src);
+    if (!up) {
+      try {
+        up = { ...(await upscaleForPrint(img, Math.min(1400, img.w * 3))), nativeW: img.w };
+      } catch {
+        up = { ...img, nativeW: img.w };
+      }
+      if (upCache.size > 24) upCache.delete(upCache.keys().next().value as string);
+      upCache.set(img.src, up);
+    }
+    images[slot] = up;
+  }
+  for (const slot of ["curve1", "curve2", "drawing1", "drawing2"] as const) {
+    const img = images[slot];
+    if (!img) continue;
+    let t = upCache.get(img.src);
+    if (!t) {
+      t = await trimImage(img).catch(() => img);
+      if (upCache.size > 24) upCache.delete(upCache.keys().next().value as string);
+      upCache.set(img.src, t);
+    }
+    images[slot] = t;
+  }
+  return { ...ds, images };
+}
 
 export interface RenderResult {
   doc: jsPDF;
@@ -646,6 +721,7 @@ export async function renderDatasheet(ds: Datasheet): Promise<RenderResult> {
   });
 
   const warnings: string[] = [];
+  ds = await printReady(ds);
   page1(doc, ds, a, warnings);
   doc.addPage();
   page2(doc, ds, a, warnings);
