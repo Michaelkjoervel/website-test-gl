@@ -609,6 +609,49 @@ public/fonts/              – Open Sans (SIL OFL, se OFL.txt)
 
 Kontaktoplysninger i sidefoden rettes i `src/lib/datasheet/brand.ts`.
 
+## Projektrapport (tale → udfyldt rapport)
+
+Findes i menuen under **Salg → Projektrapporter** (`/projektrapporter`). Sælgeren
+fortæller frit om projektet, og appen udfylder green lights interne
+projektrapport (skabelonen *Projektrapport V3*).
+
+**Sådan virker det**
+
+1. Tryk på mikrofonen, og fortæl om kunden, projektet, installatøren, ønskerne og
+   det materiale, der skal udføres. Man kan også skrive eller indsætte noter.
+2. Talen omsættes til tekst (`gpt-4o-transcribe`, dansk, med green lights fagord),
+   og AI'en fletter oplysningerne ind i rapporten. Ændrede felter markeres med grønt.
+   Indtaler man mere, bevares eksisterende indhold og manuelle rettelser.
+3. **Virksomhedsoplysninger** (navn, CVR, adresse, postnr. og by) hentes automatisk
+   fra CVR via [cvrapi.dk](https://cvrapi.dk), og kun tomme felter udfyldes. Knappen
+   *Forkert virksomhed* fortryder opslaget, og *Slå op* ved CVR-feltet laver et nyt.
+4. **Mangellisten** viser, hvad der skal udfyldes, før rapporten kan sendes. Reglerne
+   følger vejledningen (fx kræver energiberegning brændtider, elpris og lokaletyper,
+   og energimåling kræver loggere og dato). Reglerne ligger i
+   `src/lib/projektrapport/check.ts`.
+5. **Hent Excel** udfylder den originale skabelon (`public/projektrapport/Projektrapport_V3.xlsx`)
+   celle for celle, så layout, skrivebeskyttelse og Ja/Nej-lister bevares.
+   **Hent PDF** laver en læsevenlig udgave i green lights layout.
+
+Rapporterne gemmes i Supabase-tabellen `project_reports` (kør `supabase/schema.sql`
+igen), så hele teamet kan genåbne dem. Findes tabellen ikke endnu, gemmes de lokalt
+i browseren.
+
+**Server:** `api/projektrapport.js` (logik i `api/_projektrapport.mjs`) med tre modes:
+`transcribe`, `fill` og `cvr`. Kræver login som de andre AI-endpoints. Adressen
+afledes automatisk af visualiserings-proxyen (…/api/visualize → …/api/projektrapport).
+
+| Env | Påkrævet | Betydning |
+|-----|----------|-----------|
+| `OPENAI_API_KEY` | Ja | Samme nøgle som de andre AI-funktioner |
+| `CVRAPI_USER_AGENT` | Anbefalet | cvrapi.dk beder om en sigende identifikation, fx "firmanavn – projektrapport – kontaktmail" |
+| `CVRAPI_TOKEN` | Nej | Kun hvis I køber en betalt aftale hos cvrapi.dk (det gratis loft er et begrænset antal opslag pr. dag) |
+| `PR_TRANSCRIBE_MODEL` | Nej | Standard `gpt-4o-transcribe` (reserve: `gpt-4o-mini-transcribe`, `whisper-1`) |
+| `PR_MODEL` | Nej | Standard som datablad-læsningen (`gpt-5.4-mini`, reserve `gpt-5.5`) |
+
+En optagelse kan vare op til 10 minutter (Vercels grænse for forespørgslens størrelse).
+Prisen er typisk under 1 kr. pr. rapport.
+
 ## Selvstændigt værktøj: Dokumenttjek
 
 Repoet indeholder også **Dokumenttjek** ([`dokumenttjek/`](dokumenttjek/)) –
