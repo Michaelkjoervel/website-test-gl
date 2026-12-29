@@ -120,6 +120,8 @@ export interface ProjectReport extends PrFields {
   aiNotes: string[];
   followUps: string[];
   company?: PrCompany | null;
+  /** Mangel-punkter (id'er fra check.ts), som sælgeren har sagt udfyldes senere. */
+  deferred: string[];
 }
 
 export interface ProjectReportSummary {
@@ -231,6 +233,7 @@ export function newReport(seller = ""): ProjectReport {
     aiNotes: [],
     followUps: [],
     company: null,
+    deferred: [],
   };
 }
 
@@ -316,6 +319,7 @@ export function normalizeReport(raw: Partial<ProjectReport>): ProjectReport {
     aiNotes: Array.isArray(raw.aiNotes) ? raw.aiNotes.map(str).filter(Boolean) : [],
     followUps: Array.isArray(raw.followUps) ? raw.followUps.map(str).filter(Boolean) : [],
     company: raw.company ?? null,
+    deferred: Array.isArray(raw.deferred) ? raw.deferred.map(str).filter(Boolean) : [],
   };
 }
 

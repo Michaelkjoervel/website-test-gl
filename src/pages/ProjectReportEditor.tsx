@@ -20,7 +20,8 @@ import {
   type ProjectReport,
   type YesNo,
 } from "../lib/projektrapport/types";
-import { checkReport, countLevels, type CheckItem } from "../lib/projektrapport/check";
+import { checkReport, countLevels, reportSummary, type CheckItem } from "../lib/projektrapport/check";
+import { primeSpeech, setSpeakEnabled, speak, speakEnabled, speechSupported, stopSpeaking } from "../lib/projektrapport/speech";
 import { ApiError, fillReport, lookupCompany, proffUrl, transcribe } from "../lib/projektrapport/api";
 import { pendingStore, type PendingRecording } from "../lib/projektrapport/pending";
 import { projectReportStore } from "../lib/projektrapport/store";
@@ -79,6 +80,9 @@ export function ProjectReportEditor() {
   const [showTyping, setShowTyping] = useState(false);
   const [cvrUndo, setCvrUndo] = useState<Partial<PrFields> | null>(null);
   const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
+  const [summary, setSummary] = useState<{ screen: string; spoken: string } | null>(null);
+  const [summaryDue, setSummaryDue] = useState(false);
+  const [speakOn, setSpeakOn] = useState(() => speakEnabled());
 
   const reportRef = useRef<ProjectReport | null>(null);
   reportRef.current = report;
@@ -239,7 +243,8 @@ export function ProjectReportEditor() {
       if (!snapshot) return;
       setPhase("filling");
       const before = fieldsOf(snapshot);
-      const res = await fillReport(text, before);
+      const open = checkReport(snapshot).filter((i) => i.level === "mangler").map((i) => ({ id: i.id, text: i.text }));
+      const res = await fillReport(text, before, open, snapshot.deferred);
       const after = normalizeFields(res.report as Partial<Record<keyof PrFields, unknown>>, before);
       const changed = diffFields(before, after);
       const current = reportRef.current ?? snapshot;
@@ -251,6 +256,7 @@ export function ProjectReportEditor() {
         transcript: [...current.transcript, { at: new Date().toISOString(), text, source }],
         aiNotes: res.notes ?? [],
         followUps: res.followUps ?? [],
+        deferred: Array.isArray(res.deferred) ? res.deferred : current.deferred,
       };
       reportRef.current = next;
       setReport(next);
@@ -299,12 +305,18 @@ export function ProjectReportEditor() {
         if (text) await applyText(text, p.source);
         if (persisted) await pendingStore.remove(p.id).catch(() => undefined);
         setNotice(null);
+        setSummaryDue(true);
         return true;
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Det kunne ikke sendes.";
         const retry = e instanceof ApiError ? e.retryable : !(e instanceof ApiError);
         if (retry && persisted) {
           await pendingStore.put({ ...p, attempts: p.attempts + 1, lastError: msg }).catch(() => undefined);
+          speak(
+            e instanceof ApiError && e.offline
+              ? "Ingen dækning. Det, du har sagt, er gemt og sendes, når der er forbindelse igen."
+              : "Det kunne ikke sendes endnu. Det er gemt, og der prøves igen automatisk.",
+          );
           setNotice(
             e instanceof ApiError && e.offline
               ? "Ingen dækning lige nu. Det, du har sagt, er gemt på enheden og sendes automatisk, når der er forbindelse igen."
@@ -313,6 +325,7 @@ export function ProjectReportEditor() {
         } else {
           if (persisted) await pendingStore.remove(p.id).catch(() => undefined);
           setError(msg);
+          speak(`Der skete en fejl. ${msg}`);
           // Teksten må ikke gå tabt: læg den i tekstfeltet, så den kan rettes og sendes igen.
           if (p.text) {
             setTyped((t) => (t ? `${t}\n\n${p.text}` : p.text!));
@@ -447,6 +460,27 @@ export function ProjectReportEditor() {
   const checks = useMemo(() => (report ? checkReport(report) : []), [report]);
   const counts = countLevels(checks);
 
+  // ── Opsummering og oplæsning efter hver optagelse ──
+  useEffect(() => {
+    if (!summaryDue || !report || phase !== "idle") return;
+    const text = reportSummary(checkReport(report));
+    setSummary(text);
+    setSummaryDue(false);
+    speak(text.spoken);
+  }, [summaryDue, report, phase]);
+
+  const setDeferred = (id: string, on: boolean) => {
+    const cur = reportRef.current?.deferred ?? [];
+    update({ deferred: on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id) });
+  };
+
+  const deferAll = () => {
+    const ids = checks.filter((c) => c.level === "mangler").map((c) => c.id);
+    const cur = reportRef.current?.deferred ?? [];
+    update({ deferred: [...new Set([...cur, ...ids])] });
+    setSummaryDue(true);
+  };
+
   const focusField = (field: string) => {
     const el = document.getElementById(`pr-${field}`);
     if (!el) return;
@@ -558,7 +592,15 @@ export function ProjectReportEditor() {
             <div className="flex flex-col sm:flex-row sm:items-center gap-5">
               <button
                 type="button"
-                onClick={rec.state === "recording" ? rec.stop : rec.start}
+                onClick={() => {
+                  stopSpeaking();
+                  primeSpeech();
+                  if (rec.state === "recording") rec.stop();
+                  else {
+                    setSummary(null);
+                    rec.start();
+                  }
+                }}
                 disabled={busy && rec.state !== "recording"}
                 className={`relative shrink-0 w-20 h-20 rounded-full flex items-center justify-center text-white transition-all focus:outline-none focus:ring-4 focus:ring-brand-200 disabled:opacity-50 ${
                   rec.state === "recording" ? "bg-red-500 hover:bg-red-600" : "bg-brand-500 hover:bg-brand-600"
@@ -630,6 +672,30 @@ export function ProjectReportEditor() {
               </div>
             )}
 
+            {summary && rec.state === "idle" && !busy && (
+              <div
+                className={`mt-4 rounded-xl border px-4 py-3 text-sm ${counts.mangler ? "border-amber-200 bg-amber-50 text-amber-900" : "border-brand-200 bg-brand-50 text-ink"}`}
+                aria-live="polite"
+              >
+                <div>{summary.screen}</div>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs">
+                  {speechSupported() && (
+                    <button className="underline" onClick={() => speak(summary.spoken)}>
+                      Læs op igen
+                    </button>
+                  )}
+                  {counts.mangler > 0 && (
+                    <button className="underline" onClick={deferAll}>
+                      Resten udfyldes senere
+                    </button>
+                  )}
+                  <button className="underline lg:hidden" onClick={() => document.getElementById("pr-missing")?.scrollIntoView({ behavior: "smooth" })}>
+                    Vis listen
+                  </button>
+                </div>
+              </div>
+            )}
+
             {notice && (
               <div className="mt-4">
                 <Alert tone="info">{notice}</Alert>
@@ -647,7 +713,10 @@ export function ProjectReportEditor() {
                       Den er gemt på enheden og sendes automatisk, når der er dækning. Lukker du siden, sendes den, næste gang du åbner rapporten.
                     </div>
                   </div>
-                  <button className="btn-outline text-xs px-2.5 py-1.5" onClick={flushPending} disabled={busy || rec.state === "recording"}>
+                  <button className="btn-outline text-xs px-2.5 py-1.5" onClick={() => {
+                      primeSpeech();
+                      flushPending();
+                    }} disabled={busy || rec.state === "recording"}>
                     Send nu
                   </button>
                 </div>
@@ -914,7 +983,7 @@ export function ProjectReportEditor() {
 
         {/* ── Mangelliste ── */}
         <aside className="lg:sticky lg:top-6 space-y-4">
-          <div className="card p-5">
+          <div id="pr-missing" className="card p-5">
             <div className="flex items-center gap-2">
               <div
                 className={`w-2.5 h-2.5 rounded-full ${counts.mangler ? "bg-amber-500" : "bg-brand-500"}`}
@@ -924,7 +993,26 @@ export function ProjectReportEditor() {
                 {counts.mangler ? `Der mangler ${counts.mangler} ${counts.mangler === 1 ? "oplysning" : "oplysninger"}` : "Klar til intern afdeling"}
               </div>
             </div>
-            {counts.mangler === 0 && <p className="text-xs text-ink-mute mt-1">Alle obligatoriske felter er udfyldt. Hent Excel-filen, og send den.</p>}
+            {counts.mangler === 0 && (
+              <p className="text-xs text-ink-mute mt-1">
+                {counts.senere
+                  ? `Alt obligatorisk er udfyldt eller markeret til senere (${counts.senere}). Hent Excel-filen, og send den.`
+                  : "Alle obligatoriske felter er udfyldt. Hent Excel-filen, og send den."}
+              </p>
+            )}
+            {speechSupported() && (
+              <label className="mt-3 flex items-center gap-2 text-xs text-ink-soft cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={speakOn}
+                  onChange={(e) => {
+                    setSpeakEnabled(e.target.checked);
+                    setSpeakOn(e.target.checked);
+                  }}
+                />
+                Læs op, hvad der mangler, efter hver optagelse
+              </label>
+            )}
 
             {checks.length > 0 && (
               <ul className="mt-3 space-y-1.5 max-h-[60vh] overflow-y-auto pr-1">
@@ -934,20 +1022,39 @@ export function ProjectReportEditor() {
                       className="w-full text-left flex gap-2 items-start rounded-lg px-2 py-1.5 hover:bg-surface-soft"
                       onClick={() => focusField(c.field)}
                     >
-                      <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${c.level === "mangler" ? "bg-amber-500" : "bg-surface-line"}`} />
-                      <span className={c.level === "mangler" ? "text-ink" : "text-ink-mute"}>{c.text}</span>
+                      <span
+                        className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${
+                          c.level === "mangler" ? "bg-amber-500" : c.level === "senere" ? "bg-sky-400" : "bg-surface-line"
+                        }`}
+                      />
+                      <span className={c.level === "mangler" ? "text-ink" : "text-ink-mute"}>
+                        {c.text}
+                        {c.level === "senere" && <span className="ml-1 text-[11px] text-sky-700">· udfyldes senere</span>}
+                      </span>
                     </button>
-                    {c.fix && (
-                      <button className="ml-5 text-[11px] text-brand-700 hover:underline" onClick={() => applyFix(c)}>
-                        {c.fix.label}
-                      </button>
-                    )}
+                    <div className="ml-5 flex flex-wrap gap-3">
+                      {c.fix && (
+                        <button className="text-[11px] text-brand-700 hover:underline" onClick={() => applyFix(c)}>
+                          {c.fix.label}
+                        </button>
+                      )}
+                      {c.level === "mangler" && (
+                        <button className="text-[11px] text-ink-mute hover:text-ink hover:underline" onClick={() => setDeferred(c.id, true)}>
+                          Udfyldes senere
+                        </button>
+                      )}
+                      {c.level === "senere" && (
+                        <button className="text-[11px] text-ink-mute hover:text-ink hover:underline" onClick={() => setDeferred(c.id, false)}>
+                          Fortryd
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
             {counts.overvej > 0 && (
-              <p className="text-[11px] text-ink-mute mt-3">Grå punkter er gode at afklare, men ikke obligatoriske.</p>
+              <p className="text-[11px] text-ink-mute mt-3">Grå punkter er gode at afklare, men ikke obligatoriske. Blå punkter udfyldes senere og står som “Følger senere” i rapporten.</p>
             )}
           </div>
           <div className="card p-4 text-[11px] text-ink-mute leading-relaxed">

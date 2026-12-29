@@ -223,6 +223,11 @@ const REPORT_SCHEMA = {
       description: "Højst 5 konkrete opfølgende spørgsmål, som sælgeren bør afklare, før rapporten sendes",
       items: S,
     },
+    deferred: {
+      type: "array",
+      description: "Id'erne på de manglende punkter, som sælgeren har sagt udfyldes/følger senere (hele listen, også tidligere udsatte)",
+      items: S,
+    },
   },
 };
 REPORT_SCHEMA.required = Object.keys(REPORT_SCHEMA.properties);
@@ -245,10 +250,18 @@ Regler:
 - energyRows bruges kun, når sælgeren nævner driftstider/brændtider for områder. loggerRows kun, når der er opsat loggere.
 - changed: list de feltnavne, du har ændret i denne omgang.
 - notes: nævn kun reelle usikkerheder, fx hvis et navn eller tal var utydeligt, eller hvis det nye modsiger det gamle.
+- deferred: Du får en liste over MANGLENDE PUNKTER (id og tekst) og de punkter, der ALLEREDE ER UDSAT. Siger sælgeren, at et punkt udfyldes senere, følger senere, kommer bagefter, ikke er afklaret endnu eller lignende, så tilføj punktets id. Siger sælgeren, at "resten", "alt det andet" eller "det, der mangler" kommer senere, så tilføj alle manglende punkter. Returnér HELE listen: behold tidligere udsatte punkter, medmindre sælgeren nu giver oplysningen. Brug kun id'er fra de to lister, og opfind aldrig nye.
 - followUps: konkrete spørgsmål, som en erfaren projektafdeling ville stille på baggrund af projektet (fx IP-klasse i vådrum, nødbelysning, loftstype, mål til lysberegning). Gentag ikke spørgsmål, som allerede er besvaret.
 - Al tekst skrives på dansk.`;
 
-const REPORT_KEYS = Object.keys(REPORT_SCHEMA.properties).filter((k) => !["changed", "notes", "followUps"].includes(k));
+const REPORT_KEYS = Object.keys(REPORT_SCHEMA.properties).filter((k) => !["changed", "notes", "followUps", "deferred"].includes(k));
+
+function cleanItems(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((x) => ({ id: String(x?.id ?? "").slice(0, 60), text: String(x?.text ?? "").slice(0, 200) }))
+    .filter((x) => x.id)
+    .slice(0, 80);
+}
 
 function pickReport(input) {
   const out = {};
@@ -256,13 +269,16 @@ function pickReport(input) {
   return out;
 }
 
-export async function runFill({ text, report, today, apiKey }) {
+export async function runFill({ text, report, today, missing, deferred, apiKey }) {
   if (!apiKey) return { status: 500, payload: { error: "Serveren mangler OPENAI_API_KEY." } };
   const said = String(text || "").trim();
   if (!said) return { status: 400, payload: { error: "Der er ingen tekst at udfylde ud fra." } };
   if (said.length > 40_000) return { status: 413, payload: { error: "Teksten er for lang. Del den op i flere omgange." } };
   const current = pickReport(report || {});
   const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(today || "")) ? today : new Date().toISOString().slice(0, 10);
+  const missingItems = cleanItems(missing);
+  const deferredIds = (Array.isArray(deferred) ? deferred : []).map((x) => String(x).slice(0, 60)).filter(Boolean).slice(0, 80);
+  const knownIds = new Set([...missingItems.map((x) => x.id), ...deferredIds]);
 
   const body = {
     messages: [
@@ -272,6 +288,8 @@ export async function runFill({ text, report, today, apiKey }) {
         content:
           `Dagens dato: ${dateStr}\n\n` +
           `RAPPORTENS NUVÆRENDE INDHOLD (JSON):\n${JSON.stringify(current)}\n\n` +
+          `MANGLENDE PUNKTER (id: tekst):\n${missingItems.map((x) => `- ${x.id}: ${x.text}`).join("\n") || "(ingen)"}\n\n` +
+          `ALLEREDE UDSAT TIL SENERE (id'er): ${deferredIds.join(", ") || "(ingen)"}\n\n` +
           `DET SÆLGEREN HAR SAGT NU:\n"""\n${said}\n"""\n\n` +
           "Returnér den opdaterede rapport.",
       },
@@ -299,8 +317,10 @@ export async function runFill({ text, report, today, apiKey }) {
   } catch {
     return { status: 502, payload: { error: "Kunne ikke tolke svaret fra modellen." } };
   }
-  const { changed = [], notes = [], followUps = [], ...fields } = out || {};
-  return { status: 200, payload: { report: fields, changed, notes, followUps, model } };
+  const { changed = [], notes = [], followUps = [], deferred: outDeferred = deferredIds, ...fields } = out || {};
+  // Kun kendte id'er – modellen må ikke opfinde punkter.
+  const cleanDeferred = [...new Set((Array.isArray(outDeferred) ? outDeferred : []).map(String))].filter((id) => knownIds.has(id));
+  return { status: 200, payload: { report: fields, changed, notes, followUps, deferred: cleanDeferred, model } };
 }
 
 // ---------------------------------------------------------------------------

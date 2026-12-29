@@ -8,7 +8,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { MATERIALS, formatDkDate, reportFileBase, type ProjectReport } from "./types";
-import { checkReport } from "./check";
+import { checkReport, withDeferredPlaceholders } from "./check";
 
 const C = {
   green: [159, 195, 74] as [number, number, number],
@@ -23,7 +23,9 @@ const C = {
 const dash = (s: string | undefined | null) => (s ?? "").trim() || "–";
 const pct = (s: string) => (s.trim() ? `${s.trim().replace(/\s*%$/, "")} %` : "–");
 
-export function generateReportPdf(r: ProjectReport): jsPDF {
+export function generateReportPdf(original: ProjectReport): jsPDF {
+  const checks = checkReport(original);
+  const r = withDeferredPlaceholders(original);
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -58,11 +60,18 @@ export function generateReportPdf(r: ProjectReport): jsPDF {
   doc.text(r.customerName || "", margin, y);
   y += 16;
 
-  const missing = checkReport(r).filter((i) => i.level === "mangler");
+  const missing = checks.filter((i) => i.level === "mangler");
+  const later = checks.filter((i) => i.level === "senere");
+  doc.setFontSize(8.5);
   if (missing.length) {
-    doc.setFontSize(8.5);
     doc.setTextColor(180, 83, 9);
     const t = doc.splitTextToSize(`Mangler stadig: ${missing.map((m) => m.text).join(" · ")}`, contentW) as string[];
+    doc.text(t, margin, y + 4);
+    y += t.length * 11 + 4;
+  }
+  if (later.length) {
+    doc.setTextColor(3, 105, 161);
+    const t = doc.splitTextToSize(`Udfyldes senere: ${later.map((m) => m.text).join(" · ")}`, contentW) as string[];
     doc.text(t, margin, y + 4);
     y += t.length * 11 + 4;
   }

@@ -655,6 +655,11 @@ afledes automatisk af visualiserings-proxyen (…/api/visualize → …/api/proj
 - Hver optagelse gemmes på enheden (IndexedDB, `src/lib/projektrapport/pending.ts`), før den sendes. Uden dækning bliver den liggende og sendes automatisk, når forbindelsen kommer igen (ved `online`, hvert 30. sekund, og når rapporten åbnes). Lykkes tale til tekst, men ikke udfyldningen, gemmes teksten i stedet for lyden.
 - En ny rapport, der aldrig nåede at blive gemt, gendannes fra en lokal kladde, så en ventende optagelse aldrig bliver forældreløs. Listen over projektrapporter viser ventende optagelser.
 
+**Hvad mangler der? (oplæsning):**
+- Efter hver optagelse vises en opsummering under mikrofonen, og telefonen læser den op med sin indbyggede danske stemme (Web Speech API, `src/lib/projektrapport/speech.ts`). Oplæsningen nævner højst fire punkter; skærmen viser alle. Den kan slås fra i mangellisten.
+- Siger sælgeren, at noget "kommer senere", markerer AI'en punktet som udsat (`deferred` på rapporten). Udsatte punkter tæller ikke som mangler, så rapporten er klar alligevel. Det kan også gøres manuelt med "Udfyldes senere" og "Resten udfyldes senere".
+- I Excel får udsatte tekstfelter teksten "Følger senere". Ja/Nej-felter og datoer lades tomme, så rullelisterne forbliver gyldige. PDF'en viser en linje med "Udfyldes senere".
+
 En optagelse kan vare op til 10 minutter (Vercels grænse for forespørgslens størrelse).
 Prisen er typisk under 1 kr. pr. rapport.
 

@@ -81,6 +81,8 @@ export interface FillResult {
   changed: string[];
   notes: string[];
   followUps: string[];
+  /** Mangel-punkter, som sælgeren har sagt udfyldes senere (mangler hos ældre servere). */
+  deferred?: string[];
 }
 
 export function todayIso(): string {
@@ -89,8 +91,13 @@ export function todayIso(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export async function fillReport(text: string, current: PrFields): Promise<FillResult> {
-  return post<FillResult>({ mode: "fill", text, report: current, today: todayIso() });
+export async function fillReport(
+  text: string,
+  current: PrFields,
+  missing: { id: string; text: string }[] = [],
+  deferred: string[] = [],
+): Promise<FillResult> {
+  return post<FillResult>({ mode: "fill", text, report: current, today: todayIso(), missing, deferred });
 }
 
 export async function lookupCompany(query: string): Promise<PrCompany> {

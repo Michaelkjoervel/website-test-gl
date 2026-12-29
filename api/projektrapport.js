@@ -45,7 +45,7 @@ export async function handleProjektrapport(body, email) {
     const rl = rateLimit(`pr-${mode}:${email || "anonymous"}`);
     if (!rl.ok) return { status: rl.status, payload: { error: rl.reason } };
     if (mode === "transcribe") return runTranscribe({ audio: body?.audio, apiKey });
-    return runFill({ text: body?.text, report: body?.report, today: body?.today, apiKey });
+    return runFill({ text: body?.text, report: body?.report, today: body?.today, missing: body?.missing, deferred: body?.deferred, apiKey });
   }
   return { status: 400, payload: { error: "Ukendt mode. Brug 'transcribe', 'fill' eller 'cvr'." } };
 }

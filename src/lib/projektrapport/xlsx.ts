@@ -7,6 +7,7 @@
 // =============================================================================
 
 import JSZip from "jszip";
+import { withDeferredPlaceholders } from "./check";
 import {
   MATERIALS,
   MAX_INSTALLERS,
@@ -198,7 +199,7 @@ export async function buildReportXlsx(r: ProjectReport): Promise<Blob> {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("Excel-skabelonen kunne ikke læses.");
 
-  for (const [ref, value] of Object.entries(reportCells(r))) {
+  for (const [ref, value] of Object.entries(reportCells(withDeferredPlaceholders(r)))) {
     if (value) writeCell(doc, ref, value);
   }
 
