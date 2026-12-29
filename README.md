@@ -644,7 +644,7 @@ afledes automatisk af visualiserings-proxyen (…/api/visualize → …/api/proj
 | Env | Påkrævet | Betydning |
 |-----|----------|-----------|
 | `OPENAI_API_KEY` | Ja | Samme nøgle som de andre AI-funktioner |
-| `CVRAPI_USER_AGENT` | Anbefalet | cvrapi.dk beder om en sigende identifikation, fx "firmanavn – projektrapport – kontaktmail" |
+| `CVRAPI_USER_AGENT` | Anbefalet | cvrapi.dk beder om en sigende identifikation, fx "green light projektrapport - navn@firma.dk" (æ, ø, å og tankestreger omskrives automatisk) |
 | `CVRAPI_TOKEN` | Nej | Kun hvis I køber en betalt aftale hos cvrapi.dk (det gratis loft er et begrænset antal opslag pr. dag) |
 | `PR_TRANSCRIBE_MODEL` | Nej | Standard `gpt-4o-transcribe` (reserve: `gpt-4o-mini-transcribe`, `whisper-1`) |
 | `PR_MODEL` | Nej | Standard som datablad-læsningen (`gpt-5.4-mini`, reserve `gpt-5.5`) |
