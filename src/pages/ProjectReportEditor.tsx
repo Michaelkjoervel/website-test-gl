@@ -12,6 +12,7 @@ import {
   initialsFromEmail,
   newReport,
   normalizeFields,
+  normalizeReport,
   reportTitle,
   wrapLines,
   type PrCompany,
@@ -20,9 +21,10 @@ import {
   type YesNo,
 } from "../lib/projektrapport/types";
 import { checkReport, countLevels, type CheckItem } from "../lib/projektrapport/check";
-import { fillReport, lookupCompany, proffUrl, transcribe } from "../lib/projektrapport/api";
+import { ApiError, fillReport, lookupCompany, proffUrl, transcribe } from "../lib/projektrapport/api";
+import { pendingStore, type PendingRecording } from "../lib/projektrapport/pending";
 import { projectReportStore } from "../lib/projektrapport/store";
-import { MAX_SECONDS, formatSeconds, useRecorder } from "../lib/projektrapport/recorder";
+import { MAX_SECONDS, formatSeconds, useRecorder, type RecordingInfo } from "../lib/projektrapport/recorder";
 import { downloadReportXlsx } from "../lib/projektrapport/xlsx";
 import { downloadReportPdf } from "../lib/projektrapport/pdf";
 
@@ -36,6 +38,26 @@ const PHASE_TEXT: Record<Phase, string> = {
   filling: "Udfylder rapporten …",
   cvr: "Henter virksomhedsoplysninger fra CVR …",
 };
+
+const DRAFT_KEY = "gl.pr.draft.v1";
+function readDraft(): ProjectReport | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? normalizeReport(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+function writeDraft(r: ProjectReport) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(r));
+  } catch {
+    /* fuldt lager – kladden er kun en sikkerhedsnet */
+  }
+}
+function clearDraft() {
+  localStorage.removeItem(DRAFT_KEY);
+}
 
 const hasContent = (r: PrFields) => diffFields(r, { ...normalizeFields({}), seller: r.seller }).length > 0;
 
@@ -70,7 +92,24 @@ export function ProjectReportEditor() {
       const seller = localStorage.getItem(SELLER_KEY) || initialsFromEmail(user?.email);
       setReport(newReport(seller));
       savedOnce.current = false;
-      return;
+      // Er en ny rapport aldrig blevet gemt (fx ingen dækning), men har den en
+      // ventende optagelse, så gendan den, så optagelsen ikke bliver forældreløs.
+      const draft = readDraft();
+      if (draft) {
+        pendingStore
+          .forReport(draft.id)
+          .then((list) => {
+            if (!alive) return;
+            if (list.length) {
+              setReport(draft);
+              setNotice("Din ikke-gemte rapport er gendannet, og den ventende optagelse sendes, så snart der er forbindelse.");
+            } else clearDraft();
+          })
+          .catch(() => undefined);
+      }
+      return () => {
+        alive = false;
+      };
     }
     projectReportStore
       .get(id!)
@@ -105,6 +144,13 @@ export function ProjectReportEditor() {
       setSaveError(e instanceof Error ? e.message : "Kunne ikke gemme.");
     }
   }, [navigate]);
+
+  // En ny rapport, der endnu ikke er gemt, holdes som kladde på enheden.
+  useEffect(() => {
+    if (!report) return;
+    if (savedOnce.current) clearDraft();
+    else writeDraft(report);
+  }, [report, saveState]);
 
   // Autogem kort efter hver ændring (kun når rapporten har indhold).
   useEffect(() => {
@@ -185,69 +231,216 @@ export function ProjectReportEditor() {
   };
 
   // ── Tekst → rapport ──
+  // Kaster fejlen videre, så køen af ventende optagelser kan afgøre, om der
+  // skal prøves igen (ingen dækning) eller gives op (fx ingen tale hørt).
   const applyText = useCallback(
     async (text: string, source: "tale" | "tekst") => {
       const snapshot = reportRef.current;
       if (!snapshot) return;
       setPhase("filling");
-      setError(null);
-      try {
-        const before = fieldsOf(snapshot);
-        const res = await fillReport(text, before);
-        const after = normalizeFields(res.report as Partial<Record<keyof PrFields, unknown>>, before);
-        const changed = diffFields(before, after);
-        const current = reportRef.current ?? snapshot;
-        const patch: Partial<ProjectReport> = {};
-        for (const k of changed) (patch as Record<string, unknown>)[k] = after[k];
-        const next: ProjectReport = {
-          ...current,
-          ...patch,
-          transcript: [...current.transcript, { at: new Date().toISOString(), text, source }],
-          aiNotes: res.notes ?? [],
-          followUps: res.followUps ?? [],
-        };
-        setReport(next);
-        setSaveState("dirty");
-        setHighlight(new Set(changed));
-        setLastChangeCount(changed.length);
+      const before = fieldsOf(snapshot);
+      const res = await fillReport(text, before);
+      const after = normalizeFields(res.report as Partial<Record<keyof PrFields, unknown>>, before);
+      const changed = diffFields(before, after);
+      const current = reportRef.current ?? snapshot;
+      const patch: Partial<ProjectReport> = {};
+      for (const k of changed) (patch as Record<string, unknown>)[k] = after[k];
+      const next: ProjectReport = {
+        ...current,
+        ...patch,
+        transcript: [...current.transcript, { at: new Date().toISOString(), text, source }],
+        aiNotes: res.notes ?? [],
+        followUps: res.followUps ?? [],
+      };
+      reportRef.current = next;
+      setReport(next);
+      setSaveState("dirty");
+      setHighlight(new Set(changed));
+      setLastChangeCount(changed.length);
 
-        // Hent de gængse virksomhedsoplysninger automatisk.
-        const needsCompany = !next.address.trim() || !next.zipCity.trim() || !next.cvr.trim();
-        const query = /^\d{8}$/.test(next.cvr.trim()) ? next.cvr.trim() : next.customerName.trim();
-        const alreadyLooked = next.company && (next.company.cvr === next.cvr.trim() || next.company.name === next.customerName.trim());
-        if (needsCompany && query && !alreadyLooked) await runCvr(query, next);
-        else setPhase("idle");
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Kunne ikke udfylde rapporten.");
-        setPhase("idle");
-      }
+      // Hent de gængse virksomhedsoplysninger automatisk.
+      const needsCompany = !next.address.trim() || !next.zipCity.trim() || !next.cvr.trim();
+      const query = /^\d{8}$/.test(next.cvr.trim()) ? next.cvr.trim() : next.customerName.trim();
+      const alreadyLooked = next.company && (next.company.cvr === next.cvr.trim() || next.company.name === next.customerName.trim());
+      if (needsCompany && query && !alreadyLooked) await runCvr(query, next);
     },
     [runCvr],
   );
 
-  const onRecorded = useCallback(
-    async (blob: Blob) => {
-      setPhase("transcribing");
+  // ── Ventende optagelser (gemt på enheden, indtil de er sendt) ──
+  const [pending, setPending] = useState<PendingRecording[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const processingRef = useRef(false);
+
+  const refreshPending = useCallback(async () => {
+    const r = reportRef.current;
+    if (!r) return;
+    try {
+      setPending(await pendingStore.forReport(r.id));
+    } catch {
+      /* intet lokalt lager – så er der heller intet i kø */
+    }
+  }, []);
+
+
+  /** Send én optagelse: tale → tekst → udfyldning. Fejler det, bliver den liggende. */
+  const processOne = useCallback(
+    async (p: PendingRecording, persisted: boolean) => {
       setError(null);
       try {
-        const text = await transcribe(blob);
-        await applyText(text, "tale");
+        let text = p.text;
+        if (!text && p.blob) {
+          setPhase("transcribing");
+          text = await transcribe(p.blob);
+          // Teksten er nu sikret: gem den i stedet for lyden.
+          p = { ...p, text, blob: undefined };
+          if (persisted) await pendingStore.put(p).catch(() => undefined);
+        }
+        if (text) await applyText(text, p.source);
+        if (persisted) await pendingStore.remove(p.id).catch(() => undefined);
+        setNotice(null);
+        return true;
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Kunne ikke omsætte talen.");
+        const msg = e instanceof Error ? e.message : "Det kunne ikke sendes.";
+        const retry = e instanceof ApiError ? e.retryable : !(e instanceof ApiError);
+        if (retry && persisted) {
+          await pendingStore.put({ ...p, attempts: p.attempts + 1, lastError: msg }).catch(() => undefined);
+          setNotice(
+            e instanceof ApiError && e.offline
+              ? "Ingen dækning lige nu. Det, du har sagt, er gemt på enheden og sendes automatisk, når der er forbindelse igen."
+              : `Det kunne ikke sendes endnu (${msg}). Det er gemt på enheden, og der prøves igen automatisk.`,
+          );
+        } else {
+          if (persisted) await pendingStore.remove(p.id).catch(() => undefined);
+          setError(msg);
+          // Teksten må ikke gå tabt: læg den i tekstfeltet, så den kan rettes og sendes igen.
+          if (p.text) {
+            setTyped((t) => (t ? `${t}\n\n${p.text}` : p.text!));
+            setShowTyping(true);
+          }
+        }
+        return false;
+      } finally {
         setPhase("idle");
       }
     },
     [applyText],
   );
 
+  /** Send alle ventende optagelser i rækkefølge. */
+  const flushPending = useCallback(async () => {
+    const r = reportRef.current;
+    if (!r || processingRef.current) return;
+    processingRef.current = true;
+    try {
+      // Tag én ad gangen, så optagelser, der kommer til undervejs, også sendes.
+      for (let guard = 0; guard < 50; guard++) {
+        const list = await pendingStore.forReport(r.id).catch(() => [] as PendingRecording[]);
+        if (!list.length) break;
+        const ok = await processOne(list[0], true);
+        await refreshPending();
+        if (!ok) break;
+      }
+    } finally {
+      processingRef.current = false;
+      refreshPending();
+    }
+  }, [processOne, refreshPending]);
+
+  // Når rapporten åbnes: send det, der venter, med det samme.
+  useEffect(() => {
+    if (!report?.id) return;
+    refreshPending().then(() => flushPending());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report?.id]);
+
+  /** Ny optagelse eller tekst: gem den på enheden FØRST, og send den så. */
+  const enqueue = useCallback(
+    async (item: { blob?: Blob; text?: string; source: "tale" | "tekst" }) => {
+      const r = reportRef.current;
+      if (!r) return;
+      let rec: PendingRecording | null = null;
+      try {
+        rec = await pendingStore.add({ reportId: r.id, ...item });
+      } catch {
+        rec = null; // Intet lokalt lager (fx privat browsing): send direkte.
+      }
+      if (!rec) {
+        await processOne({ id: "direkte", reportId: r.id, createdAt: new Date().toISOString(), attempts: 0, ...item }, false);
+        return;
+      }
+      await refreshPending();
+      await flushPending();
+    },
+    [processOne, flushPending, refreshPending],
+  );
+
+  const onRecorded = useCallback(
+    (blob: Blob, info: RecordingInfo) => {
+      if (info.interrupted) {
+        setNotice(
+          `Optagelsen stoppede, fordi skærmen låste, telefonen ringede, eller du skiftede app. Det, du nåede at sige (${formatSeconds(info.seconds)}), er gemt og bliver sendt.`,
+        );
+      }
+      enqueue({ blob, source: "tale" });
+    },
+    [enqueue],
+  );
+
   const rec = useRecorder(onRecorded);
   const busy = phase !== "idle" || rec.state === "stopping";
+
+  // Prøv igen automatisk: når forbindelsen kommer tilbage, og hvert 30. sekund.
+  useEffect(() => {
+    if (!pending.length) return;
+    const tryNow = () => {
+      if (document.visibilityState === "visible" && rec.state === "idle" && phase === "idle") flushPending();
+    };
+    window.addEventListener("online", tryNow);
+    document.addEventListener("visibilitychange", tryNow);
+    const t = window.setInterval(tryNow, 30_000);
+    return () => {
+      window.removeEventListener("online", tryNow);
+      document.removeEventListener("visibilitychange", tryNow);
+      window.clearInterval(t);
+    };
+  }, [pending.length, rec.state, phase, flushPending]);
+
+  // Gem igen, når forbindelsen kommer tilbage (fx efter en tur uden dækning).
+  useEffect(() => {
+    const retrySave = () => {
+      if (saveState === "error") save();
+    };
+    window.addEventListener("online", retrySave);
+    const t = saveState === "error" ? window.setInterval(retrySave, 30_000) : undefined;
+    return () => {
+      window.removeEventListener("online", retrySave);
+      if (t) window.clearInterval(t);
+    };
+  }, [saveState, save]);
+
+  // Advar, hvis man lukker siden midt i en optagelse.
+  useEffect(() => {
+    if (rec.state !== "recording") return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [rec.state]);
+
+  const discardPending = async (p: PendingRecording) => {
+    if (!window.confirm("Slet den ventende optagelse? Det, du sagde i den, går tabt.")) return;
+    await pendingStore.remove(p.id).catch(() => undefined);
+    refreshPending();
+  };
 
   const submitTyped = async () => {
     const t = typed.trim();
     if (!t) return;
-    await applyText(t, "tekst");
     setTyped("");
+    await enqueue({ text: t, source: "tekst" });
   };
 
   // ── Mangler ──
@@ -424,6 +617,54 @@ export function ProjectReportEditor() {
                     Udfyld rapporten
                   </button>
                 </div>
+              </div>
+            )}
+
+            {rec.state === "recording" && (
+              <div className="mt-3 text-[11px] text-ink-mute">
+                {rec.wakeLock === "on"
+                  ? "Skærmen holdes tændt, mens du optager. Lad appen være åben, indtil du trykker stop."
+                  : rec.wakeLock === "unsupported"
+                    ? "Din telefon kan ikke holde skærmen tændt automatisk. Slå automatisk skærmlås fra, mens du optager, ellers stopper optagelsen, når skærmen låser."
+                    : null}
+              </div>
+            )}
+
+            {notice && (
+              <div className="mt-4">
+                <Alert tone="info">{notice}</Alert>
+              </div>
+            )}
+
+            {pending.length > 0 && (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-amber-900">
+                      {pending.length === 1 ? "1 optagelse venter på at blive sendt" : `${pending.length} optagelser venter på at blive sendt`}
+                    </div>
+                    <div className="text-xs text-amber-800 mt-0.5">
+                      Den er gemt på enheden og sendes automatisk, når der er dækning. Lukker du siden, sendes den, næste gang du åbner rapporten.
+                    </div>
+                  </div>
+                  <button className="btn-outline text-xs px-2.5 py-1.5" onClick={flushPending} disabled={busy || rec.state === "recording"}>
+                    Send nu
+                  </button>
+                </div>
+                <ul className="mt-2 space-y-1">
+                  {pending.map((p) => (
+                    <li key={p.id} className="flex items-center gap-2 text-xs text-amber-900">
+                      <span className="min-w-0 flex-1 truncate">
+                        {new Date(p.createdAt).toLocaleTimeString("da-DK", { hour: "2-digit", minute: "2-digit" })} ·{" "}
+                        {p.text ? "omsat til tekst, mangler udfyldning" : p.source === "tale" ? "lydoptagelse" : "tekst"}
+                        {p.attempts > 0 ? ` · forsøgt ${p.attempts} ${p.attempts === 1 ? "gang" : "gange"}` : ""}
+                      </span>
+                      <button className="hover:text-red-600 underline" onClick={() => discardPending(p)}>
+                        Slet
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -862,8 +1103,9 @@ function RowsEditor({
   );
 }
 
-function Alert({ tone, children }: { tone: "error"; children: ReactNode }) {
-  return <div className={`rounded-xl border text-sm px-4 py-2.5 ${tone === "error" ? "bg-red-50 border-red-200 text-red-700" : ""}`}>{children}</div>;
+function Alert({ tone, children }: { tone: "error" | "info"; children: ReactNode }) {
+  const cls = tone === "error" ? "bg-red-50 border-red-200 text-red-700" : "bg-surface-soft border-surface-line text-ink-soft";
+  return <div className={`rounded-xl border text-sm px-4 py-2.5 ${cls}`}>{children}</div>;
 }
 
 function Spinner() {

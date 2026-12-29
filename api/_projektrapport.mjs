@@ -315,6 +315,23 @@ const CVR_ERRORS = {
   INVALID_UA: "CVR-tjenesten afviste forespørgslen (manglende identifikation). Sæt CVRAPI_USER_AGENT på serveren.",
 };
 
+/**
+ * HTTP-headere må kun indeholde almindelige tegn. En tankestreg (–) eller et "ø"
+ * i CVRAPI_USER_AGENT ville ellers få opslaget til at fejle, så de omskrives.
+ */
+function asciiHeader(value) {
+  return String(value)
+    .replace(/[æÆ]/g, (c) => (c === "æ" ? "ae" : "Ae"))
+    .replace(/[øØ]/g, (c) => (c === "ø" ? "oe" : "Oe"))
+    .replace(/[åÅ]/g, (c) => (c === "å" ? "aa" : "Aa"))
+    .replace(/[\u2010-\u2015]/g, "-")
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7E]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+}
+
 export async function runCvrLookup({ query }) {
   const q = String(query || "").trim();
   if (q.length < 2) return { status: 400, payload: { error: "Skriv et CVR-nummer eller et firmanavn." } };
@@ -322,7 +339,7 @@ export async function runCvrLookup({ query }) {
   const isVat = /^\d{8}$/.test(digits);
   const params = new URLSearchParams({ country: "dk", [isVat ? "vat" : "search"]: isVat ? digits : q });
   if (process.env.CVRAPI_TOKEN) params.set("token", process.env.CVRAPI_TOKEN);
-  const ua = (process.env.CVRAPI_USER_AGENT || "green light projektrapport").slice(0, 200);
+  const ua = asciiHeader(process.env.CVRAPI_USER_AGENT || "") || "green light projektrapport";
 
   let res;
   try {
