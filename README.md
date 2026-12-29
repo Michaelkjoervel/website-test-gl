@@ -649,6 +649,12 @@ afledes automatisk af visualiserings-proxyen (…/api/visualize → …/api/proj
 | `PR_TRANSCRIBE_MODEL` | Nej | Standard `gpt-4o-transcribe` (reserve: `gpt-4o-mini-transcribe`, `whisper-1`) |
 | `PR_MODEL` | Nej | Standard som datablad-læsningen (`gpt-5.4-mini`, reserve `gpt-5.5`) |
 
+**Brug i bilen (mobil):**
+- Skærmen holdes tændt under optagelsen (Wake Lock), så telefonen ikke låser og afbryder mikrofonen. Kan telefonen ikke det, får sælgeren besked om at slå automatisk skærmlås fra.
+- Låser skærmen alligevel, ringer telefonen, eller skifter man app, stopper optagelsen pænt, og det, der allerede er sagt, bliver sendt.
+- Hver optagelse gemmes på enheden (IndexedDB, `src/lib/projektrapport/pending.ts`), før den sendes. Uden dækning bliver den liggende og sendes automatisk, når forbindelsen kommer igen (ved `online`, hvert 30. sekund, og når rapporten åbnes). Lykkes tale til tekst, men ikke udfyldningen, gemmes teksten i stedet for lyden.
+- En ny rapport, der aldrig nåede at blive gemt, gendannes fra en lokal kladde, så en ventende optagelse aldrig bliver forældreløs. Listen over projektrapporter viser ventende optagelser.
+
 En optagelse kan vare op til 10 minutter (Vercels grænse for forespørgslens størrelse).
 Prisen er typisk under 1 kr. pr. rapport.
 

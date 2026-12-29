@@ -5,6 +5,7 @@ import { checkReport, countLevels } from "../lib/projektrapport/check";
 import { reportTitle, type ProjectReportSummary } from "../lib/projektrapport/types";
 import { downloadReportXlsx } from "../lib/projektrapport/xlsx";
 import { downloadReportPdf } from "../lib/projektrapport/pdf";
+import { pendingStore, type PendingRecording } from "../lib/projektrapport/pending";
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -19,11 +20,13 @@ export function ProjectReports() {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingRecording[]>([]);
 
   const refresh = async () => {
     try {
       setMode(await projectReportStore.mode());
       setItems(await projectReportStore.list());
+      setPending(await pendingStore.list().catch(() => []));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Kunne ikke hente projektrapporter.");
@@ -84,6 +87,25 @@ export function ProjectReports() {
           + Ny projektrapport
         </Link>
       </div>
+
+      {pending.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+          <div className="font-semibold text-amber-900">
+            {pending.length === 1 ? "1 optagelse venter på at blive sendt" : `${pending.length} optagelser venter på at blive sendt`}
+          </div>
+          <div className="text-xs text-amber-800 mt-0.5">Åbn rapporten, når du har dækning, så sendes optagelsen automatisk.</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[...new Set(pending.map((p) => p.reportId))].map((rid) => {
+              const item = items.find((i) => i.id === rid);
+              return (
+                <Link key={rid} to={item ? `/projektrapport/${rid}` : "/projektrapport/ny"} className="btn-outline text-xs px-2.5 py-1.5">
+                  {item ? reportTitle(item) : "Ikke-gemt rapport"}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <input className="input max-w-md" placeholder="Søg på kunde, projekt eller sælger" value={q} onChange={(e) => setQ(e.target.value)} />
 

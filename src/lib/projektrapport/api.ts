@@ -17,23 +17,42 @@ export function getProjektrapportEndpoint(): string {
   return `${base.replace(/\/$/, "")}/projektrapport`;
 }
 
+/**
+ * Fejl fra AI-serveren. retryable = det giver mening at prøve igen senere
+ * (ingen dækning, serveren er nede eller travl). Ellers er fejlen varig,
+ * fx en optagelse uden tale.
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public retryable: boolean,
+    public offline = false,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function post<T>(body: Record<string, unknown>): Promise<T> {
   const endpoint = getProjektrapportEndpoint();
-  if (!endpoint) throw new Error("AI-serveren er ikke konfigureret. Indsæt proxy-adressen under “Live AI-opsætning” i visualiseringen.");
+  if (!endpoint) throw new ApiError("AI-serveren er ikke konfigureret. Indsæt proxy-adressen under “Live AI-opsætning” i visualiseringen.", false);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const token = await getAccessToken();
+  const token = await getAccessToken().catch(() => null);
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
     res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
   } catch {
-    throw new Error("Kunne ikke nå AI-serveren. Tjek internetforbindelsen, og at den nyeste version er deployet på Vercel.");
+    throw new ApiError("Ingen forbindelse til serveren. Det er gemt på enheden og sendes automatisk, når der er dækning igen.", true, true);
   }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (res.status === 404 && !data?.error) {
-    throw new Error("AI-serveren kender ikke projektrapporten endnu. Deploy den nyeste version på Vercel.");
+    throw new ApiError("AI-serveren kender ikke projektrapporten endnu. Deploy den nyeste version på Vercel.", false);
   }
-  if (!res.ok) throw new Error(data?.error || `Serveren svarede ${res.status}.`);
+  if (!res.ok) {
+    const retryable = res.status >= 500 || res.status === 429 || res.status === 408 || res.status === 401;
+    throw new ApiError(data?.error || `Serveren svarede ${res.status}.`, retryable);
+  }
   return data;
 }
 
@@ -51,7 +70,7 @@ export const MAX_AUDIO_BYTES = 3_200_000;
 
 export async function transcribe(audio: Blob): Promise<string> {
   if (audio.size > MAX_AUDIO_BYTES) {
-    throw new Error("Optagelsen er for lang til at blive sendt på én gang. Del den op i flere kortere optagelser.");
+    throw new ApiError("Optagelsen er for lang til at blive sendt på én gang. Del den op i flere kortere optagelser.", false);
   }
   const data = await post<{ text: string }>({ mode: "transcribe", audio: await blobToDataUrl(audio) });
   return data.text;
