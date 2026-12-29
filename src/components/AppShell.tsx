@@ -15,6 +15,10 @@ const navSections: { heading?: string; items: NavItem[] }[] = [
     ],
   },
   {
+    heading: "Salg",
+    items: [{ to: "/projektrapporter", label: "Projektrapporter", icon: MicNavIcon }],
+  },
+  {
     heading: "Visualisering",
     items: [
       { to: "/univers", label: "Universet", icon: GridIcon },
@@ -36,6 +40,7 @@ const navSections: { heading?: string; items: NavItem[] }[] = [
 function resolveTitle(pathname: string): string {
   if (pathname.startsWith("/visualisering/")) return "Visualisering";
   if (pathname.startsWith("/datablad/")) return "Datablad";
+  if (pathname.startsWith("/projektrapport/")) return "Projektrapport";
   if (pathname.startsWith("/estimat/") && pathname.endsWith("/rediger")) {
     return "Rediger estimat";
   }
@@ -314,6 +319,15 @@ function DocIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
       <path d="M6 3h8l5 5v13H6z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
       <path d="M14 3v5h5M9.5 13h6M9.5 17h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MicNavIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }

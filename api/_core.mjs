@@ -472,7 +472,7 @@ const MODEL_GONE = /model_not_found|does not exist|deprecated|shut ?down|invalid
  * POST til Chat Completions med første model, der virker.
  * Returnerer { res, model } ved succes eller { error: { status, payload } }.
  */
-async function postChatWithFallback(body, envModels, apiKey) {
+export async function postChatWithFallback(body, envModels, apiKey) {
   const models = [...new Set([...envModels.map((m) => (m || "").trim()), ...EXTRACT_MODELS].filter(Boolean))];
   let last = null;
   for (let i = 0; i < models.length; i++) {

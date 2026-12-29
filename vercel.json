@@ -20,6 +20,10 @@
     "api/coach-speak.js": {
       "maxDuration": 60,
       "memory": 1024
+    },
+    "api/projektrapport.js": {
+      "maxDuration": 120,
+      "memory": 1024
     }
   }
 }

@@ -123,3 +123,33 @@ create policy "team delete datasheets" on public.datasheets for delete to authen
 drop trigger if exists datasheets_touch on public.datasheets;
 create trigger datasheets_touch before update on public.datasheets
   for each row execute function public.viz_touch_updated_at();
+
+-- =============================================================================
+-- project_reports — projektrapporter (tale → udfyldt rapport til intern afdeling)
+-- -----------------------------------------------------------------------------
+-- Én rapport pr. række. "data" rummer hele rapporten inkl. det indtalte, så den
+-- altid kan genåbnes, suppleres og eksporteres igen. Findes tabellen ikke,
+-- gemmer appen i stedet rapporterne lokalt i browseren.
+-- =============================================================================
+
+create table if not exists public.project_reports (
+  id          text primary key,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now(),
+  updated_by  uuid default auth.uid()
+);
+
+alter table public.project_reports enable row level security;
+
+drop policy if exists "team select project_reports" on public.project_reports;
+drop policy if exists "team insert project_reports" on public.project_reports;
+drop policy if exists "team update project_reports" on public.project_reports;
+drop policy if exists "team delete project_reports" on public.project_reports;
+create policy "team select project_reports" on public.project_reports for select to authenticated using (true);
+create policy "team insert project_reports" on public.project_reports for insert to authenticated with check (true);
+create policy "team update project_reports" on public.project_reports for update to authenticated using (true) with check (true);
+create policy "team delete project_reports" on public.project_reports for delete to authenticated using (true);
+
+drop trigger if exists project_reports_touch on public.project_reports;
+create trigger project_reports_touch before update on public.project_reports
+  for each row execute function public.viz_touch_updated_at();

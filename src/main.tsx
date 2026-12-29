@@ -17,6 +17,9 @@ import { PricingAdmin } from "./pages/PricingAdmin";
 // Databladsgeneratoren indlæses først, når den åbnes (pdf.js er tung).
 const Datasheets = lazy(() => import("./pages/Datasheets").then((m) => ({ default: m.Datasheets })));
 const DatasheetEditor = lazy(() => import("./pages/DatasheetEditor").then((m) => ({ default: m.DatasheetEditor })));
+// Projektrapporten indlæses også først, når den åbnes (Excel/PDF-eksport).
+const ProjectReports = lazy(() => import("./pages/ProjectReports").then((m) => ({ default: m.ProjectReports })));
+const ProjectReportEditor = lazy(() => import("./pages/ProjectReportEditor").then((m) => ({ default: m.ProjectReportEditor })));
 const Loading = () => <div className="text-sm text-ink-mute">Indlæser …</div>;
 import { AuthProvider } from "./components/AuthProvider";
 import { RequireAuth } from "./components/RequireAuth";
@@ -48,6 +51,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                 <Route path="/visualisering/:id" element={<VisualizationDetail />} />
                 <Route path="/datablade" element={<Suspense fallback={<Loading />}><Datasheets /></Suspense>} />
                 <Route path="/datablad/:id" element={<Suspense fallback={<Loading />}><DatasheetEditor /></Suspense>} />
+                <Route path="/projektrapporter" element={<Suspense fallback={<Loading />}><ProjectReports /></Suspense>} />
+                <Route path="/projektrapport/:id" element={<Suspense fallback={<Loading />}><ProjectReportEditor /></Suspense>} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
