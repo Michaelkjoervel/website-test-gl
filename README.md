@@ -556,7 +556,9 @@ version en **regelbaseret** similarity-matcher:
 ## Databladsgenerator
 
 Under **Marketing → Datablade** ligger en generator, der laver green lights
-2-siders datablade (A4, PDF) i et fast layout. Den erstatter PowerPoint-
+datablade (A4, PDF) i et fast layout – både det 2-sidede datablad og det korte
+1-sidede (i stil med skabelonen "Datablad kort 1-sidet"). Begge laves ud fra
+det samme datablad, så man kun udfylder én gang. Den erstatter PowerPoint-
 skabelonen: man udfylder indhold, og layoutet klarer sig selv.
 
 **Sådan bruges den**
@@ -577,7 +579,7 @@ skabelonen: man udfylder indhold, og layoutet klarer sig selv.
 3. Ret teksterne til. Forhåndsvisningen til højre er den rigtige PDF.
 4. **Tjek før du henter** viser layoutadvarsler (fx for lang tekst, manglende
    billeder) og et sprogtjek efter dansk retskrivning med **Ret alle**.
-5. **Gem** (fælles bibliotek i Supabase) og **Hent PDF**. Lignende produkter
+5. **Gem** (fælles bibliotek i Supabase) og **Hent 2-sidet** eller **Hent 1-sidet**. Lignende produkter
    laves hurtigst med **Kopiér** i biblioteket.
 
 **Opsætning (én gang)**
@@ -593,7 +595,9 @@ skabelonen: man udfylder indhold, og layoutet klarer sig selv.
 ```
 src/lib/datasheet/
 ├── types.ts       – datamodel + standardværdier
-├── render.ts      – selve PDF-layoutet (jsPDF, Open Sans indlejret)
+├── render.ts      – det 2-sidede PDF-layout (jsPDF, Open Sans indlejret)
+├── renderShort.ts – det korte 1-sidede layout
+├── shortData.ts   – lysdata til det korte datablad (spænd ud fra varianterne)
 ├── icons.ts       – LED/IP/IK/CE/klasse/DALI m.fl. tegnet som vektor
 ├── images.ts      – nedskalering + fjernelse af baggrund
 ├── autoImages.ts  – finder og klassificerer billeder i leverandørens PDF

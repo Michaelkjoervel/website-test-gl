@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { DatasheetPreview, type PreviewHandle } from "../components/datasheet/DatasheetPreview";
+import { DatasheetPreview, type PreviewFormat, type PreviewHandle } from "../components/datasheet/DatasheetPreview";
 import { ImageSlotField } from "../components/datasheet/ImageSlotField";
 import { PdfCropper } from "../components/datasheet/PdfCropper";
 import { applyExtracted, extractFromSupplierPdf } from "../lib/datasheet/extract";
@@ -9,6 +9,8 @@ import { canvasThumb, prepareImage, slotKind } from "../lib/datasheet/images";
 import { openPdf, type PDFDocumentProxy } from "../lib/datasheet/pdfjs";
 import { applyAllFixes, proofread } from "../lib/datasheet/proofread";
 import { datasheetFileName, renderDatasheet } from "../lib/datasheet/render";
+import { renderShortDatasheet, shortDatasheetFileName } from "../lib/datasheet/renderShort";
+import { SHORT_FIELDS, autoShortData } from "../lib/datasheet/shortData";
 import { datasheetStore } from "../lib/datasheet/store";
 import {
   emptyDatasheet,
@@ -95,6 +97,7 @@ export function DatasheetEditor() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [format, setFormat] = useState<PreviewFormat>("full");
   const previewRef = useRef<PreviewHandle>(null);
 
   // Leverandørens PDF (kun i denne session – gemmes ikke)
@@ -251,16 +254,22 @@ export function DatasheetEditor() {
     }
   };
 
-  const download = async () => {
+  const download = async (f: PreviewFormat) => {
     try {
-      const { doc } = await renderDatasheet(ds);
-      doc.save(datasheetFileName(ds));
+      if (f === "short") {
+        const { doc } = await renderShortDatasheet(ds);
+        doc.save(shortDatasheetFileName(ds));
+      } else {
+        const { doc } = await renderDatasheet(ds);
+        doc.save(datasheetFileName(ds));
+      }
     } catch (e) {
       setStatus({ kind: "error", text: e instanceof Error ? e.message : "PDF'en kunne ikke laves." });
     }
   };
 
   const proofHits = useMemo(() => proofread(ds), [ds]);
+  const autoShort = useMemo(() => autoShortData(ds), [ds]);
 
   const applyVariantPaste = () => {
     const rows = pasteText
@@ -302,8 +311,11 @@ export function DatasheetEditor() {
           <div className="text-[11px] text-ink-mute">{dirty ? "Ugemte ændringer" : isNew ? "Ikke gemt endnu" : "Alle ændringer er gemt"}</div>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <button className="btn-outline" onClick={download}>
-            Hent PDF
+          <button className="btn-outline" onClick={() => download("full")} title="Hent det 2-sidede datablad som PDF">
+            Hent 2-sidet
+          </button>
+          <button className="btn-outline" onClick={() => download("short")} title="Hent det korte 1-sidede datablad som PDF">
+            Hent 1-sidet
           </button>
           <button className="btn-primary" onClick={save} disabled={saving}>
             {saving ? "Gemmer …" : "Gem"}
@@ -618,13 +630,52 @@ export function DatasheetEditor() {
               </button>
             </div>
           </Section>
+
+          <Section
+            n={11}
+            title="Kort datablad (1 side)"
+            desc="Det korte datablad bruger de samme billeder, ikoner og tekniske data. Her er det, der kun står på det korte."
+            right={
+              <button className="btn-outline text-xs" onClick={() => setFormat("short")}>
+                Vis 1-sidet
+              </button>
+            }
+          >
+            <div className="text-xs text-ink-soft mb-2">
+              Lysdata i de grønne felter. Lad et felt stå tomt for at bruge spændet for alle varianter (vist med gråt).
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {SHORT_FIELDS.map((f) => (
+                <label key={f.key} className="block space-y-1">
+                  <span className="label">{f.label}</span>
+                  <input
+                    className="input"
+                    value={ds.shortData[f.key]}
+                    placeholder={autoShort[f.key] || f.ph}
+                    onChange={(e) => update((d) => (d.shortData[f.key] = e.target.value))}
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="block mt-4 space-y-1">
+              <span className="label">Ekstra noter (tom = vises ikke)</span>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={ds.extraNote}
+                placeholder="fx Leveres inkl. 2 meter netledning og 2 meter wireophæng."
+                onChange={(e) => update((d) => (d.extraNote = e.target.value))}
+              />
+            </label>
+            <div className="text-[11px] text-ink-mute mt-1">OBS-noten fra trin 8 vises under ekstra noter.</div>
+          </Section>
         </div>
 
         {/* ---------------- Forhåndsvisning ---------------- */}
         <aside className="min-w-0">
           <div className="xl:sticky xl:top-24 space-y-4">
             <div className="card p-4">
-              <DatasheetPreview ref={previewRef} ds={ds} onWarnings={setWarnings} />
+              <DatasheetPreview ref={previewRef} ds={ds} onWarnings={setWarnings} format={format} onFormat={setFormat} />
             </div>
 
             {(warnings.length > 0 || proofHits.length > 0) && (

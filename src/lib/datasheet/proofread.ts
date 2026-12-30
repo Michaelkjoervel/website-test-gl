@@ -115,6 +115,10 @@ function visit(ds: Datasheet, fn: Visitor) {
     fn(`Tekniske data: ${p.label || "?"}`, () => p.value, (v) => (p.value = v));
   });
   fn("OBS-note", () => ds.specNote, (v) => (ds.specNote = v));
+  fn("Ekstra noter", () => ds.extraNote, (v) => (ds.extraNote = v));
+  (["power", "lumen", "efficacy", "cct", "cri"] as const).forEach((k) =>
+    fn("Kort datablad: lysdata", () => ds.shortData[k], (v) => (ds.shortData[k] = v)),
+  );
   ds.variants.forEach((v, i) => {
     (["size", "watt", "lumen", "efficacy", "kelvin", "cri"] as const).forEach((k) =>
       fn(`Variant ${i + 1}`, () => v[k], (x) => (v[k] = x)),

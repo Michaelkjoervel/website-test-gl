@@ -25,6 +25,8 @@ interface Extracted {
   notCoverable: boolean | null;
   specs: { label: string; value: string }[];
   variants: { sku: string | null; size: string | null; watt: string | null; lumen: string | null; efficacy: string | null; kelvin: string | null; cri: string | null }[];
+  /** Kan mangle, hvis serveren kører en ældre version. */
+  extraNote?: string | null;
   accessories: { sku: string; description: string }[];
 }
 
@@ -98,5 +100,6 @@ export function applyExtracted(ds: Datasheet, x: Extracted): Datasheet {
     cri: s(v.cri),
   }));
   next.accessories = (x.accessories ?? []).map((a) => ({ sku: s(a.sku), description: s(a.description) }));
+  if (s(x.extraNote)) next.extraNote = s(x.extraNote);
   return next;
 }
