@@ -119,7 +119,7 @@ export function EstimateDetail() {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mt-7">
           <Big
-            label="Samlet"
+            label="Samlet · ekskl. moms"
             value={dkkInt(est.pricing.totalCost)}
             tone="primary"
           />

@@ -1245,7 +1245,7 @@ export function NewEstimate() {
               </div>
               <div className="text-sm text-ink-mute mt-1">
                 Forventet interval {dkkInt(pricing.budgetRange.low)} –{" "}
-                {dkkInt(pricing.budgetRange.high)}
+                {dkkInt(pricing.budgetRange.high)} · ekskl. moms
               </div>
             </div>
 
@@ -1407,7 +1407,7 @@ export function NewEstimate() {
               </div>
               <div className="text-xs text-ink-mute">
                 {dkkInt(pricing.budgetRange.low)} –{" "}
-                {dkkInt(pricing.budgetRange.high)}
+                {dkkInt(pricing.budgetRange.high)} · ekskl. moms
               </div>
 
               {/* Opdeling: rabatten fratrækkes KUN armaturer/styring – ikke

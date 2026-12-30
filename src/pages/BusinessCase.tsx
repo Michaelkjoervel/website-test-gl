@@ -219,9 +219,9 @@ function Shell({
       </main>
       <footer className="bc-chrome max-w-[1100px] mx-auto px-4 md:px-8 pb-10 pt-2 text-[11px] text-ink-mute">
         Vejledende forretningscase baseret på de indtastede oplysninger og green
-        lights interne beregningsgrundlag. Ikke et bindende tilbud. Energi- og
-        CO₂-tal er estimater; faktisk besparelse afhænger af drift, brændetid og
-        elpris.
+        lights interne beregningsgrundlag. Ikke et bindende tilbud. Alle priser
+        er ekskl. moms. Energi- og CO₂-tal er estimater; faktisk besparelse
+        afhænger af drift, brændetid og elpris.
       </footer>
     </div>
   );
