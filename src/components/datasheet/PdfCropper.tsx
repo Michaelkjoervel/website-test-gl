@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { renderPage, type PDFDocumentProxy } from "../../lib/datasheet/pdfjs";
+import { renderPage, renderRegion, type PDFDocumentProxy } from "../../lib/datasheet/pdfjs";
 
 // Viser leverandørens PDF og lader brugeren trække en firkant om det, der skal
 // bruges (fx lysfordelingskurven). Udsnittet klippes fra en skarp gengivelse.
@@ -65,9 +65,21 @@ export function PdfCropper({ pdf, title, onCancel, onCrop }: Props) {
     start.current = null;
   };
 
-  const crop = () => {
+  const [cropping, setCropping] = useState(false);
+  const crop = async () => {
     const c = canvasRef.current;
     if (!c || !rect || rect.w < 0.01 || rect.h < 0.01) return;
+    // Udsnittet gengives på ny i høj opløsning, så det bliver skarpt.
+    setCropping(true);
+    try {
+      const hi = await renderRegion(pdf, page, rect, 2000);
+      onCrop(hi.toDataURL("image/png"));
+      return;
+    } catch {
+      // falder tilbage til visningen nedenfor
+    } finally {
+      setCropping(false);
+    }
     const sx = Math.round(rect.x * c.width);
     const sy = Math.round(rect.y * c.height);
     const sw = Math.round(rect.w * c.width);
@@ -140,8 +152,8 @@ export function PdfCropper({ pdf, title, onCancel, onCrop }: Props) {
           <button className="btn-ghost" onClick={onCancel}>
             Annullér
           </button>
-          <button className="btn-primary" disabled={!valid} onClick={crop}>
-            Brug udsnittet
+          <button className="btn-primary" disabled={!valid || cropping} onClick={crop}>
+            {cropping ? "Klipper ud …" : "Brug udsnittet"}
           </button>
         </div>
       </div>

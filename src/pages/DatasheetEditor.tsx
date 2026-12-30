@@ -5,7 +5,7 @@ import { ImageSlotField } from "../components/datasheet/ImageSlotField";
 import { PdfCropper } from "../components/datasheet/PdfCropper";
 import { applyExtracted, extractFromSupplierPdf } from "../lib/datasheet/extract";
 import { autoExtractImages } from "../lib/datasheet/autoImages";
-import { canvasThumb, prepareImage, slotKind } from "../lib/datasheet/images";
+import { canvasThumb, prepareImage, prepareProduct, slotKind } from "../lib/datasheet/images";
 import { openPdf, type PDFDocumentProxy } from "../lib/datasheet/pdfjs";
 import { applyAllFixes, proofread } from "../lib/datasheet/proofread";
 import { datasheetFileName, renderDatasheet } from "../lib/datasheet/render";
@@ -23,7 +23,7 @@ import {
 } from "../lib/datasheet/types";
 
 const IMAGE_SLOTS: { slot: ImageSlot; label: string; hint: string }[] = [
-  { slot: "hero", label: "Produktbillede", hint: "Det store billede på side 1. Hvid baggrund fjernes automatisk." },
+  { slot: "hero", label: "Produktbillede", hint: "Det store billede på side 1. Baggrunden fjernes automatisk." },
   { slot: "detail1", label: "Detaljebillede 1", hint: "Side 1 nederst, fx montage eller set fra siden." },
   { slot: "detail2", label: "Detaljebillede 2", hint: "Side 1 nederst." },
   { slot: "ambience1", label: "Miljøbillede", hint: "Øverst på side 2 – armaturet i brug." },
@@ -224,7 +224,9 @@ export function DatasheetEditor() {
     if (!cropSlot) return;
     const slot = cropSlot;
     setCropSlot(null);
-    const img = await prepareImage(dataUrl, slotKind(slot));
+    const kind = slotKind(slot);
+    // Produktbilleder: rens, forstør og fjern baggrunden – som ved upload.
+    const img = kind === "product" ? (await prepareProduct(dataUrl)).img : await prepareImage(dataUrl, kind);
     setImage(slot, img);
   };
 

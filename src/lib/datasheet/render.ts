@@ -15,7 +15,7 @@ import jsPDF from "jspdf";
 import { DS_BRAND } from "./brand";
 import type { Datasheet, DsImage, DsIcons } from "./types";
 import { drawIcon, iconList } from "./icons";
-import { trimImage, upscaleForPrint } from "./images";
+import { enhanceForPrint, nativeWidth, trimImage } from "./images";
 
 const C = DS_BRAND.colors;
 export const PAGE_W = 210;
@@ -681,11 +681,18 @@ export async function printReady(ds: Datasheet): Promise<Datasheet> {
   const images = { ...ds.images };
   for (const slot of ["hero", "detail1", "detail2"] as const) {
     const img = images[slot];
-    if (!img || img.w >= 1100) continue;
+    if (!img) continue;
+    // Billeder sat ind efter denne version er allerede renset og forstørret.
+    if (img.upscale) {
+      const ready: RImg = { ...img, nativeW: nativeWidth(img) };
+      images[slot] = ready;
+      continue;
+    }
+    if (img.w >= 1100) continue;
     let up = upCache.get(img.src);
     if (!up) {
       try {
-        up = { ...(await upscaleForPrint(img, Math.min(1400, img.w * 3))), nativeW: img.w };
+        up = { ...(await enhanceForPrint(img)), nativeW: img.w };
       } catch {
         up = { ...img, nativeW: img.w };
       }

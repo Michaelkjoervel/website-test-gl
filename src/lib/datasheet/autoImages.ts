@@ -17,8 +17,8 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { getAccessToken } from "../supabase";
 import { getExtractEndpoint } from "../visualizationConfig";
-import { prepareImage, removeWhiteBackground } from "./images";
-import { renderPage, type PDFDocumentProxy } from "./pdfjs";
+import { prepareImage, prepareProduct } from "./images";
+import { renderPage, renderRegion, type PDFDocumentProxy } from "./pdfjs";
 import type { DsImage, ImageSlot } from "./types";
 
 type Box = { x: number; y: number; w: number; h: number }; // brøkdele af siden (0-1)
@@ -429,10 +429,11 @@ export async function autoExtractImages(pdf: PDFDocumentProxy, onProgress?: (t: 
       if (m.kind === "raster" && m.objId && (!m.clipped || m.full)) {
         src = await rawImage(await pdf.getPage(m.page), m.objId, m.clipped && m.full ? { vis: m.box, full: m.full } : undefined);
       }
+      // Produktbilleder uden eget rasterbillede gengives i høj opløsning for sig.
+      if (!src && kind === "product") src = (await renderRegion(pdf, m.page, m.box, 2000)).toDataURL("image/png");
       if (!src) src = cropCanvas(await big(m.page), m.box, kind === "lineart" ? 0.006 : 0);
-      let img = await prepareImage(src, kind, { png: kind === "product" });
-      if (kind === "product") img = await removeWhiteBackground(img);
-      return img;
+      if (kind === "product") return (await prepareProduct(src)).img;
+      return await prepareImage(src, kind);
     } catch {
       return null;
     }
@@ -455,8 +456,10 @@ export async function autoExtractImages(pdf: PDFDocumentProxy, onProgress?: (t: 
   if (got.length > 1) {
     const maxA = area(got[0].m.box);
     let best = 0;
+    // Sammenlign billedernes egen opløsning (før generatoren forstørrede dem).
+    const px = (img: DsImage) => (img.w * img.h) / (img.upscale ?? 1) ** 2;
     got.forEach((g, i) => {
-      if (area(g.m.box) >= 0.5 * maxA && g.img.w * g.img.h > got[best].img.w * got[best].img.h) best = i;
+      if (area(g.m.box) >= 0.5 * maxA && px(g.img) > px(got[best].img)) best = i;
     });
     if (best) got.unshift(...got.splice(best, 1));
   }

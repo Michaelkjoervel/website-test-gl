@@ -1,10 +1,11 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { fileToDataUrl } from "../../lib/image";
-import { hasWhiteBorder, prepareImage, removeWhiteBackground, restoreBackground, slotKind } from "../../lib/datasheet/images";
+import { cutOut, prepareImage, prepareProduct, restoreBackground, slotKind } from "../../lib/datasheet/images";
 import type { DsImage, ImageSlot } from "../../lib/datasheet/types";
 
 // Ét billedfelt: upload, træk-og-slip, indsæt (Ctrl+V) eller klip fra
-// leverandørens PDF. Produktbilleder får automatisk fjernet hvid baggrund.
+// leverandørens PDF. Produktbilleder renses, forstørres og får automatisk
+// fjernet baggrunden, så kun armaturet står tilbage.
 
 interface Props {
   slot: ImageSlot;
@@ -20,16 +21,20 @@ export function ImageSlotField({ slot, label, hint, image, canCrop, onChange, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const kind = slotKind(slot);
 
   const ingest = async (src: string) => {
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
-      let img = await prepareImage(src, kind, { png: kind === "product" });
-      if (kind === "product" && (await hasWhiteBorder(img))) img = await removeWhiteBackground(img);
-      onChange(img);
+      if (kind === "product") {
+        const r = await prepareProduct(src);
+        if (!r.bgRemoved) setNote("Baggrunden er for urolig til at fjerne automatisk. Prøv et billede med ensfarvet baggrund.");
+        onChange(r.img);
+      } else onChange(await prepareImage(src, kind));
     } catch {
       setError("Billedet kunne ikke læses. Prøv en JPG eller PNG.");
     } finally {
@@ -64,7 +69,12 @@ export function ImageSlotField({ slot, label, hint, image, canCrop, onChange, on
     if (!image) return;
     setBusy(true);
     try {
-      onChange(image.bgRemoved ? restoreBackground(image) : await removeWhiteBackground(image));
+      if (image.bgRemoved) onChange(await restoreBackground(image));
+      else {
+        const r = await cutOut(image);
+        setNote(r.bgRemoved ? null : "Baggrunden er for urolig til at fjerne automatisk.");
+        onChange(r.img);
+      }
     } finally {
       setBusy(false);
     }
@@ -133,7 +143,7 @@ export function ImageSlotField({ slot, label, hint, image, canCrop, onChange, on
         )}
         {image && kind === "product" && (
           <button className="btn-ghost text-xs px-2 py-1.5" onClick={toggleBg}>
-            {image.bgRemoved ? "Gendan baggrund" : "Fjern hvid baggrund"}
+            {image.bgRemoved ? "Gendan baggrund" : "Fjern baggrund"}
           </button>
         )}
         <input
@@ -163,6 +173,7 @@ export function ImageSlotField({ slot, label, hint, image, canCrop, onChange, on
           <span className="w-10 text-right">{(image.focusY ?? 0.5) < 0.34 ? "top" : (image.focusY ?? 0.5) > 0.66 ? "bund" : "midt"}</span>
         </label>
       )}
+      {note && !error && <div className="mt-2 text-xs text-amber-700">{note}</div>}
       {error && <div className="mt-2 text-xs text-red-600">{error}</div>}
     </div>
   );

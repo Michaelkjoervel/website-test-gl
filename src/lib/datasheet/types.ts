@@ -16,6 +16,10 @@ export interface DsImage {
   bgRemoved?: boolean;
   /** Lodret udsnit ved beskæring (0 = top, 1 = bund). Bruges til miljøbilleder. */
   focusY?: number;
+  /** Hvor mange gange billedet er forstørret af generatoren (til opløsningstjek). */
+  upscale?: number;
+  /** Produktbilledet i den opløsning, det blev sat ind i (bruges til at fjerne baggrunden igen). */
+  native?: string;
 }
 
 export type ImageSlot =
