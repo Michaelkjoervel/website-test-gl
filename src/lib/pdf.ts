@@ -185,28 +185,9 @@ export function generateEstimatePdf(est: CustomerEstimate): jsPDF {
   doc.setFontSize(11);
   doc.setTextColor(...BRAND.inkSoft);
   text(`Kunde: ${est.customerName || "—"}`, margin, y);
-  y += 18;
-
-  // ─── Confidence pill ───
-  const confColors: Record<string, [number, number, number]> = {
-    Lav: [232, 178, 84],
-    Middel: [180, 200, 110],
-    Høj: BRAND.green,
-  };
-  const pillColor = confColors[est.confidence.level] ?? BRAND.green;
-  doc.setFillColor(...pillColor);
-  doc.roundedRect(margin, y, 150, 22, 11, 11, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(255, 255, 255);
-  text(
-    `Sikkerhed: ${est.confidence.level} (${est.confidence.score}%)`,
-    margin + 75,
-    y + 15,
-    { align: "center" },
-  );
-
-  y += 38;
+  // Sikkerhedsniveauet er et internt arbejdsredskab og vises ikke i den
+  // kundevendte PDF.
+  y += 26;
 
   // ─── Intro ───
   doc.setTextColor(...BRAND.ink);
