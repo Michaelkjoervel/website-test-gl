@@ -1,8 +1,8 @@
 // =============================================================================
 // datasheet/types
 // -----------------------------------------------------------------------------
-// Datamodel for databladsgeneratoren. Ét Datasheet = ét 2-siders green light-
-// datablad. Billeder gemmes som (nedskalerede) dataURL'er sammen med teksten,
+// Datamodel for databladsgeneratoren. Ét Datasheet = ét green light-datablad,
+// som kan hentes både som det 2-sidede og som det korte 1-sidede datablad. Billeder gemmes som (nedskalerede) dataURL'er sammen med teksten,
 // så et datablad altid kan åbnes og genskabes 1:1.
 // =============================================================================
 
@@ -65,6 +65,15 @@ export interface DsIcons {
   notCoverable: boolean;
 }
 
+/** De fem lysdata i det korte datablad. Tom værdi = beregnes ud fra varianterne. */
+export interface DsShortData {
+  power: string;
+  lumen: string;
+  efficacy: string;
+  cct: string;
+  cri: string;
+}
+
 export interface Datasheet {
   id: string;
   name: string;
@@ -82,6 +91,10 @@ export interface Datasheet {
 
   specs: DsPair[];
   specNote: string;
+  /** "Ekstra noter" i det korte datablad, fx medfølgende kabel og ophæng. */
+  extraNote: string;
+  /** Lysdata i det korte datablad (tom = automatisk ud fra varianterne). */
+  shortData: DsShortData;
   variants: DsVariant[];
   accessories: DsAccessory[];
 
@@ -186,6 +199,8 @@ export function emptyDatasheet(): Datasheet {
       { label: "Producentgaranti", value: "5 år" },
     ],
     specNote: DEFAULT_SPEC_NOTE,
+    extraNote: "",
+    shortData: { power: "", lumen: "", efficacy: "", cct: "", cri: "" },
     variants: [],
     accessories: [],
     images: {},
@@ -214,6 +229,8 @@ export function normalizeDatasheet(raw: Partial<Datasheet>): Datasheet {
   const base = emptyDatasheet();
   const ds = { ...base, ...raw } as Datasheet;
   ds.icons = { ...base.icons, ...(raw.icons ?? {}) };
+  ds.shortData = { ...base.shortData, ...(raw.shortData ?? {}) };
+  ds.extraNote = typeof raw.extraNote === "string" ? raw.extraNote : "";
   ds.images = { ...(raw.images ?? {}) };
   ds.bullets = Array.isArray(raw.bullets) ? raw.bullets : base.bullets;
   ds.specs = Array.isArray(raw.specs) ? raw.specs : base.specs;

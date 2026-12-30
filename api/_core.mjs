@@ -605,6 +605,10 @@ const DS_SCHEMA = {
         required: ["sku", "size", "watt", "lumen", "efficacy", "kelvin", "cri"],
       },
     },
+    extraNote: {
+      type: ["string", "null"],
+      description: "Ekstra noter til det korte datablad på dansk: praktiske oplysninger om, hvad der følger med, fx 'Leveres inkl. 2 meter netledning og 2 meter wireophæng'. Én kort sætning. null, hvis databladet ikke nævner det.",
+    },
     accessories: {
       type: "array",
       description: "Tilbehør med varenummer og dansk beskrivelse",
@@ -618,7 +622,7 @@ const DS_SCHEMA = {
   },
   required: [
     "name", "family", "highlightValue", "highlightUnit", "bullets", "tiles", "ip", "ik",
-    "protectionClass", "dimmable", "dali", "notCoverable", "specs", "variants", "accessories",
+    "protectionClass", "dimmable", "dali", "notCoverable", "specs", "variants", "extraNote", "accessories",
   ],
 };
 

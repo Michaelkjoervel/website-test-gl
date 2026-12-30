@@ -18,22 +18,24 @@ import { drawIcon, iconList } from "./icons";
 import { trimImage, upscaleForPrint } from "./images";
 
 const C = DS_BRAND.colors;
-const PAGE_W = 210;
-const PAGE_H = 297;
+export const PAGE_W = 210;
+export const PAGE_H = 297;
 const M = 12; // sidemargen
 const FOOTER_Y = 283;
 const CONTENT_BOTTOM = 274; // under dette ligger rev.-linje og sidefod
-const PT = 0.3528; // 1 pt i mm
+export const PT = 0.3528; // 1 pt i mm
 
 // ---------------------------------------------------------------------------
 // Assets (skrifttyper, logo, baggrund) – hentes én gang og caches
 // ---------------------------------------------------------------------------
 
-interface Assets {
+export interface Assets {
   regular: string;
   semibold: string;
   bold: string;
   logo: string;
+  /** Vandret logo med mørk tekst til hvid baggrund (det korte datablad). */
+  logoDark: string;
   gradient: string;
   band: string;
 }
@@ -75,17 +77,19 @@ function makeGradient(stops: [number, string][], height = 900): string {
 export function loadAssets(): Promise<Assets> {
   if (!assetsPromise) {
     assetsPromise = (async () => {
-      const [regular, semibold, bold, logo] = await Promise.all([
+      const [regular, semibold, bold, logo, logoDark] = await Promise.all([
         fetchBase64("fonts/OpenSans-Regular.ttf"),
         fetchBase64("fonts/OpenSans-SemiBold.ttf"),
         fetchBase64("fonts/OpenSans-Bold.ttf"),
         fetchBase64("datablad/logo-hvid.png"),
+        fetchBase64("datablad/logo-vandret.jpg"),
       ]);
       return {
         regular,
         semibold,
         bold,
         logo: `data:image/png;base64,${logo}`,
+        logoDark: `data:image/jpeg;base64,${logoDark}`,
         gradient: makeGradient([
           [0, "#9FC34A"],
           [0.3, "#B3D06C"],
@@ -112,15 +116,15 @@ export function loadAssets(): Promise<Assets> {
 // Hjælpere
 // ---------------------------------------------------------------------------
 
-type Weight = "regular" | "semibold" | "bold";
+export type Weight = "regular" | "semibold" | "bold";
 
-function font(doc: jsPDF, weight: Weight, size: number, color: string = C.ink) {
+export function font(doc: jsPDF, weight: Weight, size: number, color: string = C.ink) {
   doc.setFont(weight === "regular" ? "OpenSans" : weight === "semibold" ? "OpenSansSemi" : "OpenSans", weight === "bold" ? "bold" : "normal");
   doc.setFontSize(size);
   doc.setTextColor(color);
 }
 
-function lineH(size: number, factor = 1.28): number {
+export function lineH(size: number, factor = 1.28): number {
   return size * PT * factor;
 }
 
@@ -134,17 +138,19 @@ function imgFormat(src: string): string {
 }
 
 /** Billede klar til tryk: evt. blødt forstørret, med den oprindelige bredde i pixels. */
-type RImg = DsImage & { nativeW?: number };
+export type RImg = DsImage & { nativeW?: number };
 
 /** Mindst så mange pixels pr. mm (≈ 120 dpi), før et produktbillede vises mindre for at forblive skarpt. */
-const MIN_PX_PER_MM = 120 / 25.4;
+export const MIN_PX_PER_MM = 120 / 25.4;
+/** Tegninger og kurver tåler lidt mindre (≈ 100 dpi), før de bliver slørede. */
+export const MIN_LINE_PX_PER_MM = 100 / 25.4;
 
 /**
  * Tegn billedet så stort som muligt i kassen. Med minPxPerMm vises det aldrig
  * større, end opløsningen tillader. Returnerer, hvor stor en andel af den
  * mulige størrelse der blev brugt (1 = fuld størrelse).
  */
-function drawContain(
+export function drawContain(
   doc: jsPDF,
   img: RImg,
   x: number,
@@ -182,7 +188,7 @@ function drawCover(doc: jsPDF, img: DsImage, x: number, y: number, w: number, h:
 }
 
 /** Største skriftstørrelse (fra max ned til min), hvor teksten holder sig på én linje. */
-function fitSize(doc: jsPDF, text: string, weight: Weight, max: number, min: number, width: number): number {
+export function fitSize(doc: jsPDF, text: string, weight: Weight, max: number, min: number, width: number): number {
   for (let s = max; s >= min; s -= 0.5) {
     font(doc, weight, s);
     if (doc.getTextWidth(text) <= width) return s;
@@ -473,9 +479,12 @@ function page1(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
 // ---------------------------------------------------------------------------
 
 /** Placér 0-2 billeder i en kasse – side om side eller over hinanden, alt efter hvad der giver størst billeder. */
-function drawImagePair(doc: jsPDF, imgs: DsImage[], x: number, y: number, w: number, h: number) {
+export function drawImagePair(doc: jsPDF, imgs: DsImage[], x: number, y: number, w: number, h: number, minPx = MIN_LINE_PX_PER_MM) {
   if (!imgs.length) return;
-  if (imgs.length === 1) return drawContain(doc, imgs[0], x, y, w, h, "top");
+  if (imgs.length === 1) {
+    drawContain(doc, imgs[0], x, y, w, h, "top", minPx);
+    return;
+  }
   const g = 4;
   const area = (img: DsImage, bw: number, bh: number) => {
     const r = Math.min(bw / img.w, bh / img.h);
@@ -485,12 +494,12 @@ function drawImagePair(doc: jsPDF, imgs: DsImage[], x: number, y: number, w: num
   const stack = imgs.reduce((s, im) => s + area(im, w, (h - g) / 2), 0);
   if (side >= stack) {
     const bw = (w - g) / 2;
-    drawContain(doc, imgs[0], x, y, bw, h, "top");
-    drawContain(doc, imgs[1], x + bw + g, y, bw, h, "top");
+    drawContain(doc, imgs[0], x, y, bw, h, "top", minPx);
+    drawContain(doc, imgs[1], x + bw + g, y, bw, h, "top", minPx);
   } else {
     const bh = (h - g) / 2;
-    drawContain(doc, imgs[0], x, y, w, bh, "top");
-    drawContain(doc, imgs[1], x, y + bh + g, w, bh, "top");
+    drawContain(doc, imgs[0], x, y, w, bh, "top", minPx);
+    drawContain(doc, imgs[1], x, y + bh + g, w, bh, "top", minPx);
   }
 }
 
@@ -668,7 +677,7 @@ function page2(doc: jsPDF, ds: Datasheet, a: Assets, warn: string[]) {
 // Små produktbilleder forstørres blødt og opskarpes, og tegninger/kurver
 // beskæres til indholdet. Det sker én gang pr. billede (gemmes i hukommelsen).
 const upCache = new Map<string, RImg>();
-async function printReady(ds: Datasheet): Promise<Datasheet> {
+export async function printReady(ds: Datasheet): Promise<Datasheet> {
   const images = { ...ds.images };
   for (const slot of ["hero", "detail1", "detail2"] as const) {
     const img = images[slot];
@@ -704,8 +713,8 @@ export interface RenderResult {
   warnings: string[];
 }
 
-export async function renderDatasheet(ds: Datasheet): Promise<RenderResult> {
-  const a = await loadAssets();
+/** Nyt A4-dokument med green lights skrifttyper indlejret. */
+export function createDoc(ds: Datasheet, a: Assets, subject = "Datablad"): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.addFileToVFS("OpenSans-Regular.ttf", a.regular);
   doc.addFont("OpenSans-Regular.ttf", "OpenSans", "normal");
@@ -716,10 +725,15 @@ export async function renderDatasheet(ds: Datasheet): Promise<RenderResult> {
   doc.setProperties({
     title: `${ds.name || "Datablad"} – datablad`,
     author: "green light a/s",
-    subject: "Datablad",
+    subject,
     creator: "green light databladsgenerator",
   });
+  return doc;
+}
 
+export async function renderDatasheet(ds: Datasheet): Promise<RenderResult> {
+  const a = await loadAssets();
+  const doc = createDoc(ds, a);
   const warnings: string[] = [];
   ds = await printReady(ds);
   page1(doc, ds, a, warnings);

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { datasheetStore, type DsMode } from "../lib/datasheet/store";
 import { duplicateDatasheet, type DatasheetSummary } from "../lib/datasheet/types";
 import { renderDatasheet, datasheetFileName } from "../lib/datasheet/render";
+import { renderShortDatasheet, shortDatasheetFileName } from "../lib/datasheet/renderShort";
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -56,13 +57,18 @@ export function Datasheets() {
     }
   };
 
-  const download = async (id: string) => {
+  const download = async (id: string, format: "full" | "short") => {
     setBusyId(id);
     try {
       const ds = await datasheetStore.get(id);
       if (!ds) return;
-      const { doc } = await renderDatasheet(ds);
-      doc.save(datasheetFileName(ds));
+      if (format === "short") {
+        const { doc } = await renderShortDatasheet(ds);
+        doc.save(shortDatasheetFileName(ds));
+      } else {
+        const { doc } = await renderDatasheet(ds);
+        doc.save(datasheetFileName(ds));
+      }
     } catch (e) {
       alert(e instanceof Error ? e.message : "Kunne ikke lave PDF'en.");
     } finally {
@@ -85,8 +91,8 @@ export function Datasheets() {
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0">
           <p className="text-sm text-ink-soft max-w-2xl">
-            Lav green light-datablade på få minutter: upload leverandørens PDF, lad AI lave et dansk udkast, klip billederne ud, og hent en
-            færdig PDF i det faste layout.
+            Lav green light-datablade på få minutter: upload leverandørens PDF, lad AI lave et dansk udkast, og hent en færdig PDF – som
+            det 2-sidede datablad eller det korte 1-sidede.
           </p>
           <div className="mt-2 text-[11px] text-ink-mute">
             {mode === "shared" ? "Fælles bibliotek – hele teamet ser de samme datablade." : "Lokalt bibliotek – gemmes kun i denne browser."}
@@ -131,8 +137,11 @@ export function Datasheets() {
                   {[it.sku, formatWhen(it.updatedAt), it.updatedBy].filter(Boolean).join(" · ")}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  <button className="btn-outline text-xs px-2.5 py-1.5" disabled={busyId === it.id} onClick={() => download(it.id)}>
-                    PDF
+                  <button className="btn-outline text-xs px-2.5 py-1.5" disabled={busyId === it.id} onClick={() => download(it.id, "full")} title="Hent det 2-sidede datablad">
+                    2-sidet
+                  </button>
+                  <button className="btn-outline text-xs px-2.5 py-1.5" disabled={busyId === it.id} onClick={() => download(it.id, "short")} title="Hent det korte 1-sidede datablad">
+                    1-sidet
                   </button>
                   <button className="btn-outline text-xs px-2.5 py-1.5" disabled={busyId === it.id} onClick={() => duplicate(it.id)}>
                     Kopiér
